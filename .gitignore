@@ -10,3 +10,10 @@ data/
 *.sqlite*
 next-env.d.ts
 tsconfig.tsbuildinfo
+
+# Motor Python
+engine/.venv/
+engine/data/
+engine/data_demo/
+__pycache__/
+.pytest_cache/
