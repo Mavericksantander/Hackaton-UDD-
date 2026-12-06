@@ -1,14 +1,22 @@
 import { NextResponse } from "next/server";
 import { executeActionThroughAduana } from "@/lib/aduana-engine";
 import { getAgentById } from "@/lib/db";
+import { requireAdminAuth } from "@/lib/security";
 
 export async function POST(req: Request) {
+  const auth = requireAdminAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = (await req.json()) as {
       agentId: string;
       toolName: string;
       args: Record<string, unknown>;
     };
+
+    if (!body.agentId || !body.toolName) {
+      return NextResponse.json({ error: "agentId y toolName requeridos" }, { status: 400 });
+    }
 
     const agent = getAgentById(body.agentId);
     if (!agent) {

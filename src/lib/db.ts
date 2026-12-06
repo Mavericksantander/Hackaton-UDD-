@@ -9,6 +9,13 @@ import {
   computeLedgerHash,
   sha256,
 } from "./crypto-chain";
+import {
+  decryptVaultSecret,
+  encryptVaultSecret,
+  hashTokenSha256,
+  isEncryptedSecret,
+  safeCompareStrings,
+} from "./security";
 import type {
   AgentRecord,
   ApprovalTicket,
@@ -218,6 +225,7 @@ export function getDb(): DatabaseSync {
       name TEXT NOT NULL,
       sector TEXT NOT NULL,
       token TEXT NOT NULL UNIQUE,
+      token_hash TEXT UNIQUE,
       active INTEGER NOT NULL DEFAULT 1,
       budget_limit INTEGER NOT NULL DEFAULT 100,
       credits_spent INTEGER NOT NULL DEFAULT 0,
@@ -265,6 +273,7 @@ export function getDb(): DatabaseSync {
       args_json TEXT NOT NULL,
       reason TEXT NOT NULL,
       cost_credits INTEGER NOT NULL DEFAULT 0,
+      action_digest TEXT,
       status TEXT NOT NULL DEFAULT 'PENDING',
       reviewer_note TEXT,
       result_json TEXT,
@@ -312,9 +321,54 @@ export function getDb(): DatabaseSync {
     );
   `);
 
+  migrateSchemaAndVaultAtRest(db);
   seedIfEmpty(db);
   global.__aduanaDb = db;
   return db;
+}
+
+function migrateSchemaAndVaultAtRest(db: DatabaseSync): void {
+  const cols = db.prepare("PRAGMA table_info(agents)").all() as Array<{ name: string }>;
+  const hasTokenHash = cols.some((c) => c.name === "token_hash");
+  if (!hasTokenHash) {
+    db.exec("ALTER TABLE agents ADD COLUMN token_hash TEXT;");
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_token_hash ON agents(token_hash);");
+
+  const approvalCols = db.prepare("PRAGMA table_info(approvals)").all() as Array<{ name: string }>;
+  if (!approvalCols.some((c) => c.name === "action_digest")) {
+    db.exec("ALTER TABLE approvals ADD COLUMN action_digest TEXT;");
+  }
+
+  // Encrypt any plaintext agent tokens & backfill SHA-256 token_hash
+  const agentRows = db
+    .prepare("SELECT id, token, token_hash FROM agents")
+    .all() as Array<{ id: string; token: string; token_hash: string | null }>;
+
+  const updateAgentSecret = db.prepare(
+    "UPDATE agents SET token = ?, token_hash = ? WHERE id = ?"
+  );
+  for (const row of agentRows) {
+    const plainToken = decryptVaultSecret(String(row.token));
+    const expectedHash = hashTokenSha256(plainToken);
+    if (!isEncryptedSecret(row.token) || row.token_hash !== expectedHash) {
+      updateAgentSecret.run(encryptVaultSecret(plainToken), expectedHash, row.id);
+    }
+  }
+
+  // Encrypt any plaintext custom connector bearer tokens at rest
+  const connRows = db
+    .prepare("SELECT id, custom_bearer_token FROM connectors WHERE custom_bearer_token IS NOT NULL")
+    .all() as Array<{ id: string; custom_bearer_token: string | null }>;
+
+  const updateConnSecret = db.prepare(
+    "UPDATE connectors SET custom_bearer_token = ? WHERE id = ?"
+  );
+  for (const row of connRows) {
+    if (row.custom_bearer_token && !isEncryptedSecret(row.custom_bearer_token)) {
+      updateConnSecret.run(encryptVaultSecret(row.custom_bearer_token), row.id);
+    }
+  }
 }
 
 function seedIfEmpty(db: DatabaseSync): void {
@@ -323,17 +377,18 @@ function seedIfEmpty(db: DatabaseSync): void {
 
   const now = new Date().toISOString();
 
-  // 1. Seed Agents
+  // 1. Seed Agents (tokens encrypted at rest with AES-256-GCM; authenticated via SHA-256 hash)
   const insertAgent = db.prepare(`
-    INSERT INTO agents (id, name, sector, token, active, budget_limit, credits_spent, credits_saved, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)
+    INSERT INTO agents (id, name, sector, token, token_hash, active, budget_limit, credits_spent, credits_saved, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
   `);
 
   insertAgent.run(
     "agent_fintech_cmf",
     "Agente Riesgo & Compliance",
     "Fintech / Banca (CMF)",
-    "aduana_fintech_01",
+    encryptVaultSecret("aduana_fintech_01"),
+    hashTokenSha256("aduana_fintech_01"),
     1,
     120,
     now
@@ -342,7 +397,8 @@ function seedIfEmpty(db: DatabaseSync): void {
     "agent_legal_chile",
     "Agente Jurídico Corporativo",
     "Legal & Regulatorio",
-    "aduana_legal_02",
+    encryptVaultSecret("aduana_legal_02"),
+    hashTokenSha256("aduana_legal_02"),
     1,
     80,
     now
@@ -351,7 +407,8 @@ function seedIfEmpty(db: DatabaseSync): void {
     "agent_sandbox_cap",
     "Agente Externo Consultora (Tope 15 créd.)",
     "Canal Consultora",
-    "aduana_externo_15",
+    encryptVaultSecret("aduana_externo_15"),
+    hashTokenSha256("aduana_externo_15"),
     1,
     15,
     now
@@ -566,6 +623,7 @@ export interface AppendLedgerInput {
   latencyMs: number;
   policySnapshotJson: string;
   resultHash: string;
+  skipCreditSpendUpdate?: boolean;
 }
 
 function appendLedgerEntryInternal(db: DatabaseSync, input: AppendLedgerInput): LedgerEntry {
@@ -628,22 +686,24 @@ function appendLedgerEntryInternal(db: DatabaseSync, input: AppendLedgerInput): 
       hash
     );
 
-    if (input.agentId !== "system" && (input.creditsUsed > 0 || input.creditsSaved > 0)) {
+    const deltaSpent = input.skipCreditSpendUpdate ? 0 : input.creditsUsed;
+    if (input.agentId !== "system" && (deltaSpent > 0 || input.creditsSaved > 0)) {
       db.prepare(`
         UPDATE agents
         SET credits_spent = credits_spent + ?,
             credits_saved = credits_saved + ?
         WHERE id = ?
-      `).run(input.creditsUsed, input.creditsSaved, input.agentId);
+      `).run(deltaSpent, input.creditsSaved, input.agentId);
     }
 
+    const { skipCreditSpendUpdate: _omitSkip, ...ledgerFields } = input;
     db.exec("COMMIT;");
 
     return {
       seq: nextSeq,
       id,
       timestamp,
-      ...input,
+      ...ledgerFields,
       prevHash,
       hash,
     };
@@ -782,7 +842,7 @@ function mapAgent(row: Record<string, unknown>): AgentRecord {
     id: String(row.id),
     name: String(row.name),
     sector: String(row.sector),
-    token: String(row.token),
+    token: decryptVaultSecret(String(row.token)),
     active: Boolean(row.active),
     budgetLimit: Number(row.budget_limit),
     creditsSpent: Number(row.credits_spent),
@@ -801,11 +861,82 @@ export function listAgents(): AgentRecord[] {
 export function getAgentByToken(rawToken: string | null | undefined): AgentRecord | null {
   if (!rawToken) return null;
   const clean = rawToken.replace(/^Bearer\s+/i, "").trim();
-  if (!clean) return null;
+  if (!clean || clean.length > 256) return null;
+
+  const incomingHash = hashTokenSha256(clean);
   const row = getDb()
-    .prepare("SELECT * FROM agents WHERE token = ?")
-    .get(clean) as Record<string, unknown> | undefined;
-  return row ? mapAgent(row) : null;
+    .prepare("SELECT * FROM agents WHERE token_hash = ?")
+    .get(incomingHash) as Record<string, unknown> | undefined;
+
+  if (!row || !row.token_hash) return null;
+  if (!safeCompareStrings(String(row.token_hash), incomingHash)) {
+    return null;
+  }
+  return mapAgent(row);
+}
+
+export function reserveAgentCredits(
+  agentId: string,
+  credits: number
+): {
+  reserved: boolean;
+  reason?: "NOT_FOUND" | "REVOKED" | "BUDGET_EXCEEDED";
+  agent: AgentRecord | null;
+} {
+  const db = getDb();
+  const safeCredits = Math.max(0, Math.trunc(credits));
+  db.exec("BEGIN IMMEDIATE TRANSACTION;");
+  try {
+    const row = db
+      .prepare("SELECT * FROM agents WHERE id = ?")
+      .get(agentId) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      db.exec("COMMIT;");
+      return { reserved: false, reason: "NOT_FOUND", agent: null };
+    }
+
+    const mapped = mapAgent(row);
+    if (!mapped.active) {
+      db.exec("COMMIT;");
+      return { reserved: false, reason: "REVOKED", agent: mapped };
+    }
+
+    if (mapped.creditsSpent + safeCredits > mapped.budgetLimit) {
+      db.exec("COMMIT;");
+      return { reserved: false, reason: "BUDGET_EXCEEDED", agent: mapped };
+    }
+
+    if (safeCredits > 0) {
+      const upd = db
+        .prepare(
+          "UPDATE agents SET credits_spent = credits_spent + ? WHERE id = ? AND active = 1 AND (credits_spent + ?) <= budget_limit"
+        )
+        .run(safeCredits, agentId, safeCredits);
+
+      if (upd.changes !== 1) {
+        db.exec("COMMIT;");
+        return { reserved: false, reason: "BUDGET_EXCEEDED", agent: mapped };
+      }
+    }
+
+    const updatedRow = db
+      .prepare("SELECT * FROM agents WHERE id = ?")
+      .get(agentId) as Record<string, unknown>;
+    db.exec("COMMIT;");
+    return { reserved: true, agent: mapAgent(updatedRow) };
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
+  }
+}
+
+export function refundAgentCredits(agentId: string, credits: number): void {
+  const safeCredits = Math.max(0, Math.trunc(credits));
+  if (safeCredits <= 0) return;
+  getDb()
+    .prepare("UPDATE agents SET credits_spent = MAX(0, credits_spent - ?) WHERE id = ?")
+    .run(safeCredits, agentId);
 }
 
 export function getAgentById(agentId: string): AgentRecord | null {
@@ -841,7 +972,9 @@ function mapConnector(row: Record<string, unknown>): ConnectorRecord {
     kind: row.kind === "internal" ? "internal" : "mcp",
     endpointUrl: String(row.endpoint_url),
     authEnvVar: String(row.auth_env_var),
-    customBearerToken: row.custom_bearer_token ? String(row.custom_bearer_token) : undefined,
+    customBearerToken: row.custom_bearer_token
+      ? decryptVaultSecret(String(row.custom_bearer_token))
+      : undefined,
     active: Boolean(row.active),
     defaultCostCredits: Number(row.default_cost_credits),
     defaultCacheTtlSec: Number(row.default_cache_ttl_sec),
@@ -881,6 +1014,11 @@ export function upsertConnector(input: {
 }): ConnectorRecord {
   const db = getDb();
   const now = new Date().toISOString();
+  const encryptedCustomToken =
+    input.customBearerToken && input.customBearerToken.trim()
+      ? encryptVaultSecret(input.customBearerToken.trim())
+      : null;
+
   db.prepare(`
     INSERT INTO connectors (
       id, name, kind, endpoint_url, auth_env_var, custom_bearer_token, active,
@@ -902,7 +1040,7 @@ export function upsertConnector(input: {
     input.kind,
     input.endpointUrl,
     input.authEnvVar || "CUSTOM_TOKEN",
-    input.customBearerToken || null,
+    encryptedCustomToken,
     input.defaultCostCredits,
     input.defaultCacheTtlSec,
     input.dlpEnabled ? 1 : 0,
@@ -1032,6 +1170,7 @@ function mapApproval(row: Record<string, unknown>): ApprovalTicket {
     argsJson: String(row.args_json),
     reason: String(row.reason),
     costCredits: Number(row.cost_credits),
+    actionDigest: row.action_digest ? String(row.action_digest) : null,
     status: row.status as ApprovalTicket["status"],
     reviewerNote: row.reviewer_note ? String(row.reviewer_note) : null,
     resultJson: row.result_json ? String(row.result_json) : null,
@@ -1050,6 +1189,7 @@ export function createApprovalTicket(input: {
   argsJson: string;
   reason: string;
   costCredits: number;
+  actionDigest: string;
 }): ApprovalTicket {
   const db = getDb();
   const id = `apr_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
@@ -1059,8 +1199,8 @@ export function createApprovalTicket(input: {
     INSERT INTO approvals (
       id, authorization_id, trace_id, agent_id, agent_name,
       connector_id, tool_name, args_json, reason, cost_credits,
-      status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+      action_digest, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
   `).run(
     id,
     input.authorizationId,
@@ -1072,6 +1212,7 @@ export function createApprovalTicket(input: {
     input.argsJson,
     input.reason,
     input.costCredits,
+    input.actionDigest,
     now
   );
 
@@ -1090,6 +1231,34 @@ export function listApprovals(limit = 50): ApprovalTicket[] {
     .prepare("SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?")
     .all(limit) as Array<Record<string, unknown>>;
   return rows.map(mapApproval);
+}
+
+export function claimPendingApprovalTicket(id: string): ApprovalTicket | null {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE TRANSACTION;");
+  try {
+    const upd = db
+      .prepare("UPDATE approvals SET status = 'PROCESSING' WHERE id = ? AND status = 'PENDING'")
+      .run(id);
+    if (upd.changes !== 1) {
+      db.exec("COMMIT;");
+      return null;
+    }
+    const row = db
+      .prepare("SELECT * FROM approvals WHERE id = ?")
+      .get(id) as Record<string, unknown> | undefined;
+    db.exec("COMMIT;");
+    return row ? mapApproval(row) : null;
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
+  }
+}
+
+export function revertApprovalTicketToPending(id: string): void {
+  getDb()
+    .prepare("UPDATE approvals SET status = 'PENDING' WHERE id = ? AND status = 'PROCESSING'")
+    .run(id);
 }
 
 export function updateApprovalDecision(

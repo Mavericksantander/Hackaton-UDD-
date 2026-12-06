@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Check,
   CheckCircle2,
   Coins,
@@ -15,6 +16,7 @@ import {
   KeyRound,
   Link2,
   Lock,
+  LogOut,
   Play,
   Plus,
   RefreshCw,
@@ -26,6 +28,7 @@ import {
   Terminal,
   Trash2,
   Unlock,
+  User,
   UserCheck,
   XCircle,
   Zap,
@@ -43,6 +46,9 @@ import type {
 } from "@/lib/types";
 
 interface OverviewData {
+  adminSession?: {
+    reviewerName: string;
+  };
   agents: AgentRecord[];
   connectors: Array<ConnectorRecord & { vaultConfigured?: boolean }>;
   policies: PolicyRule[];
@@ -61,6 +67,58 @@ interface OverviewData {
 }
 
 type TabKey = "ledger" | "approvals" | "firewall" | "connectors";
+
+interface HumanOwnerProfile {
+  personName: string;
+  personRole: string;
+  initials: string;
+  avatarClass: string;
+}
+
+const AGENT_HUMAN_OWNERS: Record<string, HumanOwnerProfile> = {
+  agent_fintech_cmf: {
+    personName: "Camila Rojas",
+    personRole: "Oficial de Riesgo & Compliance",
+    initials: "CR",
+    avatarClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+  },
+  agent_legal_chile: {
+    personName: "Matías Valdés",
+    personRole: "Abogado Corporativo Senior",
+    initials: "MV",
+    avatarClass: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
+  },
+  agent_sandbox_cap: {
+    personName: "Sofía Méndez",
+    personRole: "Consultora Externa Auditoría",
+    initials: "SM",
+    avatarClass: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+  },
+  system: {
+    personName: "Equipo Seguridad TI",
+    personRole: "Custodio Caja Negra",
+    initials: "TI",
+    avatarClass: "bg-slate-700/50 text-slate-300 border-slate-600",
+  },
+};
+
+function getHumanOwner(agentId: string, fallbackAgentName?: string): HumanOwnerProfile {
+  if (AGENT_HUMAN_OWNERS[agentId]) {
+    return AGENT_HUMAN_OWNERS[agentId];
+  }
+  const clean = (fallbackAgentName || agentId).trim();
+  const initials = clean
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+  return {
+    personName: "Responsable Asignado",
+    personRole: "Usuario Corporativo",
+    initials: initials || "US",
+    avatarClass: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
+  };
+}
 
 const DEMO_SCENARIOS = [
   {
@@ -157,6 +215,15 @@ export function AduanaDashboard() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [reviewerNotes, setReviewerNotes] = useState<Record<string, string>>({});
 
+  // Admin session state
+  const [authRequired, setAuthRequired] = useState<boolean>(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [adminKeyInput, setAdminKeyInput] = useState<string>("");
+  const [reviewerNameInput, setReviewerNameInput] = useState<string>(
+    "Camila Rojas · Oficial Compliance"
+  );
+  const [loginError, setLoginError] = useState<string | null>(null);
+
   // New firewall rule form
   const [newRuleAgent, setNewRuleAgent] = useState<string>("agent_fintech_cmf");
   const [newRuleConnector, setNewRuleConnector] = useState<string>("croma_chile");
@@ -181,8 +248,20 @@ export function AduanaDashboard() {
   const fetchOverview = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/overview", { cache: "no-store" });
+      if (res.status === 401) {
+        setAuthRequired(true);
+        setData(null);
+        return;
+      }
+      if (res.status === 503) {
+        const errJson = (await res.json()) as { error?: string };
+        setConfigError(errJson.error || "Error de configuración de seguridad en el servidor.");
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as OverviewData;
+      setAuthRequired(false);
+      setConfigError(null);
       setData(json);
       setSelectedSeq((prev) => prev ?? json.ledger[0]?.seq ?? null);
     } catch {
@@ -192,9 +271,47 @@ export function AduanaDashboard() {
 
   useEffect(() => {
     fetchOverview();
+    if (authRequired) return;
     const timer = setInterval(fetchOverview, 2200);
     return () => clearInterval(timer);
-  }, [fetchOverview]);
+  }, [fetchOverview, authRequired]);
+
+  async function handleAdminLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyAction("admin_login");
+    setLoginError(null);
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adminKey: adminKeyInput,
+          reviewerName: reviewerNameInput,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setLoginError(json.error || "No se pudo iniciar sesión.");
+        return;
+      }
+      setAdminKeyInput("");
+      setAuthRequired(false);
+      await fetchOverview();
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleAdminLogout() {
+    setBusyAction("admin_logout");
+    try {
+      await fetch("/api/admin/auth", { method: "DELETE" });
+      setData(null);
+      setAuthRequired(true);
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   const selectedEntry = useMemo(() => {
     if (!data) return null;
@@ -419,6 +536,94 @@ export function AduanaDashboard() {
 
   const originUrl = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
 
+  if (configError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-200 p-4">
+        <div className="max-w-md w-full rounded-2xl bg-slate-900 border border-rose-500/40 p-6 space-y-3">
+          <div className="flex items-center gap-2 text-rose-400 font-bold text-sm">
+            <ShieldAlert className="w-5 h-5" />
+            Configuración de Seguridad Requerida
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">{configError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authRequired) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-100 p-4">
+        <form
+          onSubmit={handleAdminLogin}
+          className="max-w-md w-full rounded-2xl bg-slate-900/90 border border-slate-800 p-6 space-y-4 shadow-2xl"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+              <Shield className="w-6 h-6 text-emerald-400" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-white">Aduana para Agentes</h1>
+              <p className="text-xs text-slate-400">
+                Acceso restringido · Consola de Gobierno & Auditoría
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Identidad del Supervisor (queda firmada en aprobaciones)
+              </label>
+              <input
+                type="text"
+                value={reviewerNameInput}
+                onChange={(e) => setReviewerNameInput(e.target.value)}
+                placeholder="Ej. Camila Rojas · Oficial Compliance"
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Clave Maestra de Administración (<code className="text-emerald-400">ADUANA_ADMIN_KEY</code>)
+              </label>
+              <input
+                type="password"
+                value={adminKeyInput}
+                onChange={(e) => setAdminKeyInput(e.target.value)}
+                placeholder="Ingresa tu ADUANA_ADMIN_KEY…"
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                autoFocus
+                required
+              />
+            </div>
+          </div>
+
+          {loginError && (
+            <div className="p-2.5 rounded-lg bg-rose-950/80 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{loginError}</span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busyAction === "admin_login"}
+            className="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {busyAction === "admin_login" ? "Verificando credenciales…" : "Iniciar Sesión Segura"}
+          </button>
+
+          <p className="text-[11px] text-slate-500 text-center">
+            Sesión protegida con cookie <code className="text-slate-400">HttpOnly · SameSite=Strict</code> firmada con HMAC-SHA256.
+          </p>
+        </form>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-300">
@@ -498,6 +703,20 @@ export function AduanaDashboard() {
               <Download className="w-3.5 h-3.5" />
               Exportar Evidencia CMF
             </a>
+
+            {data.adminSession?.reviewerName && (
+              <button
+                onClick={handleAdminLogout}
+                disabled={busyAction === "admin_logout"}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-rose-500/50 text-xs text-slate-300 hover:text-rose-200 transition flex items-center gap-1.5 cursor-pointer"
+                title={`Sesión activa: ${data.adminSession.reviewerName} · Clic para cerrar sesión`}
+              >
+                <LogOut className="w-3.5 h-3.5 text-slate-400" />
+                <span className="hidden sm:inline truncate max-w-[140px]">
+                  {data.adminSession.reviewerName}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -581,8 +800,82 @@ export function AduanaDashboard() {
                 +{kpis.totalSaved} ahorrados
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">Créditos controlados por agente</p>
+            <p className="text-[11px] text-slate-500 mt-1">Créditos controlados por responsable</p>
           </div>
+        </section>
+
+        {/* Main Overview Strip: Human Owners (Primary) + AI Agents (Secondary) */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {data.agents.map((ag) => {
+            const owner = getHumanOwner(ag.id, ag.name);
+            const pct = Math.min(
+              100,
+              Math.round((ag.creditsSpent / Math.max(1, ag.budgetLimit)) * 100)
+            );
+            return (
+              <div
+                key={ag.id}
+                onClick={() => setActiveTab("firewall")}
+                className={`rounded-xl border p-3.5 transition cursor-pointer flex flex-col justify-between gap-2.5 ${
+                  ag.active
+                    ? "bg-slate-900/60 hover:bg-slate-900 border-slate-800"
+                    : "bg-rose-950/20 hover:bg-rose-950/30 border-rose-500/40"
+                }`}
+                title="Ver permisos, token y presupuesto de esta persona y su agente"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${owner.avatarClass}`}
+                    >
+                      {owner.initials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-white truncate">
+                          {owner.personName}
+                        </h3>
+                        <span className="text-[10px] text-slate-400 hidden sm:inline">
+                          · {owner.personRole}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 text-[11px] text-slate-400 truncate mt-0.5">
+                        <Bot className="w-3 h-3 text-slate-500 shrink-0" />
+                        <span className="truncate">{ag.name}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                      ag.active
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-rose-500/20 text-rose-300"
+                    }`}
+                  >
+                    {ag.active ? "ACTIVO" : "REVOCADO"}
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">
+                      Cuota: <strong className="text-slate-200">{ag.creditsSpent}</strong>/
+                      {ag.budgetLimit} créd.
+                    </span>
+                    <span className="text-cyan-300 font-medium">+{ag.creditsSaved} ahorrados</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        pct >= 90 ? "bg-rose-500" : pct >= 65 ? "bg-amber-400" : "bg-emerald-400"
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </section>
 
         {/* Navigation Tabs */}
@@ -625,7 +918,7 @@ export function AduanaDashboard() {
             }`}
           >
             <KeyRound className="w-4 h-4" />
-            3 · Agentes, Tokens & Firewall
+            3 · Personas, Agentes & Firewall
           </button>
 
           <button
@@ -666,6 +959,7 @@ export function AduanaDashboard() {
                   {data.ledger.map((entry) => {
                     const isSelected = selectedEntry?.seq === entry.seq;
                     const isBrokenBlock = integrity.brokenAtSeq === entry.seq;
+                    const entryOwner = getHumanOwner(entry.agentId, entry.agentName);
                     return (
                       <div
                         key={entry.id}
@@ -691,7 +985,15 @@ export function AduanaDashboard() {
                             <span className="text-xs font-semibold text-white truncate">
                               {entry.toolName}
                             </span>
-                            <span className="text-[11px] text-slate-400">· {entry.agentName}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <User className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span className="font-semibold text-slate-200">
+                              {entryOwner.personName}
+                            </span>
+                            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                              · <Bot className="w-3 h-3 inline" /> {entry.agentName}
+                            </span>
                           </div>
                           <p className="text-xs text-slate-400 line-clamp-1">{entry.reason}</p>
                           <div className="flex items-center gap-3 text-[10px] font-mono text-slate-500">
@@ -740,26 +1042,36 @@ export function AduanaDashboard() {
                 </p>
 
                 <div className="grid grid-cols-1 gap-2">
-                  {DEMO_SCENARIOS.map((sc) => (
-                    <button
-                      key={sc.id}
-                      onClick={() => runScenario(sc)}
-                      disabled={busyAction !== null}
-                      className="text-left p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 transition flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
-                      title={sc.hint}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                          <Play className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span className="truncate">{sc.label}</span>
+                  {DEMO_SCENARIOS.map((sc) => {
+                    const scAgent = data.agents.find((a) => a.id === sc.agentId);
+                    const scOwner = getHumanOwner(sc.agentId, scAgent?.name);
+                    return (
+                      <button
+                        key={sc.id}
+                        onClick={() => runScenario(sc)}
+                        disabled={busyAction !== null}
+                        className="text-left p-2.5 rounded-lg bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800 transition flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
+                        title={sc.hint}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                            <Play className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span className="truncate">{sc.label}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            <span className="text-slate-300 font-medium">{scOwner.personName}</span>
+                            {scAgent ? (
+                              <span className="text-slate-500"> ({scAgent.name})</span>
+                            ) : null}{" "}
+                            · {sc.hint}
+                          </p>
                         </div>
-                        <p className="text-[11px] text-slate-400 truncate mt-0.5">{sc.hint}</p>
-                      </div>
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
-                        {busyAction === sc.id ? "Ejecutando…" : sc.badge}
-                      </span>
-                    </button>
-                  ))}
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+                          {busyAction === sc.id ? "Ejecutando…" : sc.badge}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {lastPlayOutput && (
@@ -788,6 +1100,36 @@ export function AduanaDashboard() {
                   </div>
 
                   <div className="space-y-2 text-xs">
+                    {(() => {
+                      const selOwner = getHumanOwner(
+                        selectedEntry.agentId,
+                        selectedEntry.agentName
+                      );
+                      return (
+                        <div className="p-2.5 rounded bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-7 h-7 rounded-full border flex items-center justify-center text-[10px] font-bold shrink-0 ${selOwner.avatarClass}`}
+                            >
+                              {selOwner.initials}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">
+                                {selOwner.personName}{" "}
+                                <span className="text-[11px] font-normal text-slate-400">
+                                  · {selOwner.personRole}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                                <Bot className="w-3 h-3 shrink-0" />
+                                <span>Agente: {selectedEntry.agentName}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     <div className="grid grid-cols-2 gap-2">
                       <div className="p-2 rounded bg-slate-950 border border-slate-800/80">
                         <span className="text-[10px] text-slate-500 block">Authorization ID</span>
@@ -856,7 +1198,9 @@ export function AduanaDashboard() {
                   </div>
                 )}
 
-                {data.approvals.map((apr) => (
+                {data.approvals.map((apr) => {
+                  const aprOwner = getHumanOwner(apr.agentId, apr.agentName);
+                  return (
                   <div
                     key={apr.id}
                     className={`p-4 rounded-xl border ${
@@ -867,7 +1211,7 @@ export function AduanaDashboard() {
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                               apr.status === "PENDING"
@@ -880,8 +1224,11 @@ export function AduanaDashboard() {
                             {apr.status}
                           </span>
                           <span className="text-sm font-bold text-white">{apr.toolName}</span>
-                          <span className="text-xs text-slate-400">
-                            solicitado por <strong>{apr.agentName}</strong> ({apr.costCredits} créd.)
+                          <span className="text-xs text-slate-300">
+                            solicitado por <strong className="text-white">{aprOwner.personName}</strong>{" "}
+                            <span className="text-slate-400">
+                              (vía {apr.agentName} · {apr.costCredits} créd.)
+                            </span>
                           </span>
                         </div>
                         <p className="text-xs text-slate-300">{apr.reason}</p>
@@ -932,7 +1279,8 @@ export function AduanaDashboard() {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -944,6 +1292,7 @@ export function AduanaDashboard() {
             {/* Agents Cards + MCP Connection Config */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {data.agents.map((ag) => {
+                const owner = getHumanOwner(ag.id, ag.name);
                 const pct = Math.min(100, Math.round((ag.creditsSpent / Math.max(1, ag.budgetLimit)) * 100));
                 const mcpSnippet = JSON.stringify(
                   {
@@ -970,14 +1319,28 @@ export function AduanaDashboard() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                          {ag.sector}
-                        </span>
-                        <h3 className="text-sm font-bold text-white">{ag.name}</h3>
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${owner.avatarClass}`}
+                        >
+                          {owner.initials}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400 block">
+                            {ag.sector}
+                          </span>
+                          <h3 className="text-base font-bold text-white leading-tight truncate">
+                            {owner.personName}
+                          </h3>
+                          <p className="text-[11px] text-slate-400 truncate">{owner.personRole}</p>
+                          <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400 max-w-full">
+                            <Bot className="w-3 h-3 text-slate-500 shrink-0" />
+                            <span className="truncate">{ag.name}</span>
+                          </div>
+                        </div>
                       </div>
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
                           ag.active
                             ? "bg-emerald-500/15 text-emerald-300"
                             : "bg-rose-500/20 text-rose-300"
@@ -988,11 +1351,15 @@ export function AduanaDashboard() {
                     </div>
 
                     <div className="p-2 rounded bg-slate-950 border border-slate-800 flex items-center justify-between text-xs font-mono">
-                      <span className="text-slate-300 truncate">{ag.token}</span>
+                      <span className="text-slate-300 truncate" title="Token cifrado en reposo (AES-256-GCM)">
+                        {ag.token.length > 10
+                          ? `${ag.token.slice(0, 7)}••••••••${ag.token.slice(-3)}`
+                          : "••••••••"}
+                      </span>
                       <button
                         onClick={() => copyText(`tok_${ag.id}`, ag.token)}
                         className="text-slate-400 hover:text-white cursor-pointer"
-                        title="Copiar token"
+                        title="Copiar token de agente"
                       >
                         {copiedId === `tok_${ag.id}` ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1085,12 +1452,15 @@ export function AduanaDashboard() {
                   onChange={(e) => setNewRuleAgent(e.target.value)}
                   className="px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
                 >
-                  <option value="*">Todos los agentes (*)</option>
-                  {data.agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
+                  <option value="*">Todas las personas / agentes (*)</option>
+                  {data.agents.map((a) => {
+                    const owner = getHumanOwner(a.id, a.name);
+                    return (
+                      <option key={a.id} value={a.id}>
+                        {owner.personName} ({a.name})
+                      </option>
+                    );
+                  })}
                 </select>
 
                 <select
@@ -1156,7 +1526,7 @@ export function AduanaDashboard() {
                 <table className="w-full text-left text-xs">
                   <thead className="text-slate-400 border-b border-slate-800">
                     <tr>
-                      <th className="py-2 pr-3">Agente</th>
+                      <th className="py-2 pr-3">Persona / Agente</th>
                       <th className="py-2 pr-3">Conector</th>
                       <th className="py-2 pr-3">Herramienta</th>
                       <th className="py-2 pr-3">Decisión</th>
@@ -1166,9 +1536,32 @@ export function AduanaDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {data.policies.map((pol) => (
+                    {data.policies.map((pol) => {
+                      const polAgent = data.agents.find((a) => a.id === pol.agentId);
+                      const polOwner =
+                        pol.agentId === "*"
+                          ? null
+                          : getHumanOwner(pol.agentId, polAgent?.name);
+                      return (
                       <tr key={pol.id} className="hover:bg-slate-800/30">
-                        <td className="py-2.5 pr-3 font-medium text-slate-200">{pol.agentId}</td>
+                        <td className="py-2.5 pr-3">
+                          {pol.agentId === "*" ? (
+                            <div>
+                              <div className="font-semibold text-slate-200">Todos (*)</div>
+                              <div className="text-[11px] text-slate-500">Regla transversal</div>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="font-semibold text-white">
+                                {polOwner?.personName}
+                              </div>
+                              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                                <Bot className="w-3 h-3 text-slate-500 shrink-0" />
+                                <span>{polAgent?.name ?? pol.agentId}</span>
+                              </div>
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 pr-3 font-mono text-slate-400">{pol.connectorId}</td>
                         <td className="py-2.5 pr-3 font-mono text-white">{pol.toolPattern}</td>
                         <td className="py-2.5 pr-3">
@@ -1201,7 +1594,8 @@ export function AduanaDashboard() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

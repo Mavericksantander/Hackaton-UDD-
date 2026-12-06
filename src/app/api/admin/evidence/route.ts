@@ -7,10 +7,14 @@ import {
   listPolicies,
   verifyLedgerIntegrity,
 } from "@/lib/db";
+import { requireAdminAuth } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = requireAdminAuth(req);
+  if (!auth.ok) return auth.response;
+
   const integrity = verifyLedgerIntegrity();
   const agents = listAgents().map(({ token: _omit, ...safeAgent }) => safeAgent);
   const policies = listPolicies();
@@ -20,6 +24,7 @@ export async function GET() {
   const reportBody = {
     schemaVersion: "aduana-cmf-evidence/1.0",
     generatedAt: new Date().toISOString(),
+    exportedBy: auth.session.reviewerName,
     jurisdiction: "CL — Empresas Reguladas (CMF / Ley 21.521 Fintech)",
     integrityVerification: integrity,
     summary: {

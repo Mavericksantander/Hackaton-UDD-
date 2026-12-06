@@ -8,10 +8,14 @@ import {
   verifyLedgerIntegrity,
 } from "@/lib/db";
 import { POLICY_PACKS } from "@/lib/policy-packs";
+import { requireAdminAuth } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = requireAdminAuth(req);
+  if (!auth.ok) return auth.response;
+
   const agents = listAgents();
   const connectors = listConnectors().map((c) => ({
     ...c,
@@ -36,6 +40,9 @@ export async function GET() {
   const cacheHits = ledger.filter((e) => e.outcome === "CACHE_HIT").length;
 
   return NextResponse.json({
+    adminSession: {
+      reviewerName: auth.session.reviewerName,
+    },
     agents,
     connectors,
     policies,

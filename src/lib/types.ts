@@ -46,7 +46,7 @@ export interface ConnectorRecord {
 }
 
 export interface ArgConstraint {
-  maxNumberField?: { field: string; max: number };
+  maxNumberField?: { field: string; max: number; min?: number };
   allowedValues?: { field: string; values: string[] };
   blockedSubstrings?: string[];
 }
@@ -75,7 +75,8 @@ export interface ApprovalTicket {
   argsJson: string;
   reason: string;
   costCredits: number;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  actionDigest?: string | null;
+  status: "PENDING" | "PROCESSING" | "APPROVED" | "REJECTED";
   reviewerNote: string | null;
   resultJson: string | null;
   createdAt: string;

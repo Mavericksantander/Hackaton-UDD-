@@ -1,4 +1,20 @@
+import { assertSafeUpstreamFetchTarget } from "./security";
 import type { ConnectorRecord, DiscoveredToolInfo } from "./types";
+
+const UPSTREAM_TIMEOUT_MS = 12_000;
+const MAX_UPSTREAM_BYTES = 1_048_576; // 1 MB max response size
+
+async function readBoundedResponseText(res: Response): Promise<string> {
+  const contentLength = Number(res.headers.get("content-length") || "0");
+  if (contentLength > MAX_UPSTREAM_BYTES) {
+    throw new Error(`Respuesta MCP excede el tamaño máximo permitido (${MAX_UPSTREAM_BYTES} bytes).`);
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_UPSTREAM_BYTES) {
+    throw new Error(`Respuesta MCP excede el tamaño máximo permitido (${MAX_UPSTREAM_BYTES} bytes).`);
+  }
+  return new TextDecoder("utf-8").decode(buf);
+}
 
 function extractJsonRpcPayload(rawBody: string): Record<string, unknown> {
   const trimmed = rawBody.trim();
@@ -39,6 +55,8 @@ export async function discoverRemoteMcpTools(
   totalTools: number;
   tools: DiscoveredToolInfo[];
 }> {
+  const safeUrl = await assertSafeUpstreamFetchTarget(endpointUrl);
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -47,9 +65,11 @@ export async function discoverRemoteMcpTools(
     headers.Authorization = `Bearer ${bearerToken.replace(/^Bearer\s+/i, "").trim()}`;
   }
 
-  const initRes = await fetch(endpointUrl, {
+  const initRes = await fetch(safeUrl.toString(), {
     method: "POST",
     headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
@@ -63,7 +83,7 @@ export async function discoverRemoteMcpTools(
   });
 
   if (!initRes.ok) {
-    throw new Error(`Error HTTP ${initRes.status} conectando al servidor MCP (${endpointUrl})`);
+    throw new Error(`Error HTTP ${initRes.status} conectando al servidor MCP (${safeUrl.origin})`);
   }
 
   const sessionId = initRes.headers.get("mcp-session-id");
@@ -71,13 +91,15 @@ export async function discoverRemoteMcpTools(
     headers["mcp-session-id"] = sessionId;
   }
 
-  const initPayload = extractJsonRpcPayload(await initRes.text());
+  const initPayload = extractJsonRpcPayload(await readBoundedResponseText(initRes));
   const resultObj = (initPayload.result ?? {}) as Record<string, unknown>;
   const serverInfo = (resultObj.serverInfo ?? {}) as Record<string, unknown>;
 
-  const listRes = await fetch(endpointUrl, {
+  const listRes = await fetch(safeUrl.toString(), {
     method: "POST",
     headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 2,
@@ -90,21 +112,21 @@ export async function discoverRemoteMcpTools(
     throw new Error(`Error HTTP ${listRes.status} al ejecutar tools/list`);
   }
 
-  const listPayload = extractJsonRpcPayload(await listRes.text());
+  const listPayload = extractJsonRpcPayload(await readBoundedResponseText(listRes));
   const listResult = (listPayload.result ?? {}) as {
     tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
   };
 
-  const rawTools = listResult.tools ?? [];
+  const rawTools = (listResult.tools ?? []).slice(0, 200);
   const tools: DiscoveredToolInfo[] = rawTools.map((t) => ({
-    name: t.name,
-    description: t.description || "Sin descripción",
+    name: String(t.name).slice(0, 80),
+    description: String(t.description || "Sin descripción").slice(0, 500),
     inputSchema: t.inputSchema,
   }));
 
   return {
-    serverName: String(serverInfo.name || "mcp-remote"),
-    serverVersion: String(serverInfo.version || "1.0.0"),
+    serverName: String(serverInfo.name || "mcp-remote").slice(0, 80),
+    serverVersion: String(serverInfo.version || "1.0.0").slice(0, 32),
     totalTools: tools.length,
     tools,
   };
@@ -115,6 +137,7 @@ export async function callRemoteMcpTool(
   toolName: string,
   args: Record<string, unknown>
 ): Promise<string> {
+  const safeUrl = await assertSafeUpstreamFetchTarget(connector.endpointUrl);
   const secret = resolveConnectorSecret(connector);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -124,9 +147,11 @@ export async function callRemoteMcpTool(
     headers.Authorization = `Bearer ${secret.replace(/^Bearer\s+/i, "")}`;
   }
 
-  const res = await fetch(connector.endpointUrl, {
+  const res = await fetch(safeUrl.toString(), {
     method: "POST",
     headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: Date.now(),
@@ -139,11 +164,11 @@ export async function callRemoteMcpTool(
   });
 
   if (!res.ok) {
-    const errBody = await res.text();
+    const errBody = await readBoundedResponseText(res);
     throw new Error(`Proveedor MCP respondió HTTP ${res.status}: ${errBody.slice(0, 240)}`);
   }
 
-  const payload = extractJsonRpcPayload(await res.text());
+  const payload = extractJsonRpcPayload(await readBoundedResponseText(res));
   if (payload.error) {
     const errObj = payload.error as { message?: string };
     throw new Error(`Error remoto MCP: ${errObj.message || JSON.stringify(payload.error)}`);
@@ -177,6 +202,8 @@ export async function callInternalFintechTool(
         razon_social: "Inversiones Cordillera SpA",
         segmento: "Empresas Reguladas",
         riesgo_interno: "MEDIO-BAJO",
+        representante_legal_rut: "15.432.198-K",
+        contacto_tesoreria: "tesoreria@cordillera-inversiones.cl",
         ejecutivo_interno_uri:
           "postgresql://kyc_reader:ClaveInternaBanco2026@core-db.banco.cl:5432/clientes",
         tarjeta_corporativa_respaldo: "4532 8910 2234 9981",

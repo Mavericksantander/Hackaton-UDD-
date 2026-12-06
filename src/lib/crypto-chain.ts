@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getRequiredSigningSecret } from "./security";
 
 export const GENESIS_HASH = "0".repeat(64);
 
@@ -76,7 +77,7 @@ export function signEvidencePayload(payload: unknown): {
   digestSha256: string;
   hmacSignature: string;
 } {
-  const secret = process.env.ADUANA_SIGNING_SECRET || "aduana_default_signing_secret";
+  const secret = getRequiredSigningSecret();
   const serialized = canonicalJson(payload);
   const digestSha256 = sha256(serialized);
   const hmacSignature = crypto

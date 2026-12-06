@@ -12,7 +12,8 @@
    ```env
    CROMA_MCP_URL=https://api.croma.run/mcp
    CROMA_API_KEY=croma_live_...
-   ADUANA_SIGNING_SECRET=clave_firma_auditoria
+   ADUANA_SIGNING_SECRET=clave_firma_auditoria_min_16_chars
+   ADUANA_ADMIN_KEY=clave_consola_admin_min_12_chars
    ```
 
 2. Inicia el monolito (Panel Web + Servidor MCP `/api/mcp`):
