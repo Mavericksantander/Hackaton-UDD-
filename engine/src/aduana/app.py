@@ -17,6 +17,34 @@ from .gateway_mcp import McpAuth, build_mcp
 from .schemas import DecideRequest, ExecuteRequest
 
 
+MAX_BODY_BYTES = 64 * 1024  # muy por encima de lo que acepta el motor (8 KB de argumentos) y de un mensaje MCP normal
+
+
+class BodyLimit:
+    """ASGI: rechaza cuerpos grandes antes de leerlos. El guard de tamaño del motor actúa cuando el JSON ya está
+    en memoria; este límite evita llegar hasta ahí."""
+
+    def __init__(self, app, max_bytes: int = MAX_BODY_BYTES):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = {k.lower(): v for k, v in scope["headers"]}
+            length = headers.get(b"content-length")
+            if length is None and b"transfer-encoding" in headers:
+                return await self._reject(send, 411, "Se requiere Content-Length: no se aceptan cuerpos por trozos.")
+            if length is not None and (not length.isdigit() or int(length) > self.max_bytes):
+                return await self._reject(send, 413, f"El cuerpo supera el máximo de {self.max_bytes} bytes.")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _reject(send, status: int, detail: str) -> None:
+        body = json.dumps({"detail": detail}, ensure_ascii=False).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     aduana = Aduana(settings)
     _, manager = build_mcp(aduana)
@@ -34,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Aduana para Agentes", version="0.1.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://localhost:3000"],
                        allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(BodyLimit)
     app.state.aduana = aduana
     app.state.admin_token = admin_token
     app.mount("/mcp", McpAuth(aduana, manager))  # cliente: http://localhost:8000/mcp/
@@ -112,8 +141,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "audit_entries": list(aduana.journal.entries())}
 
     return app
-
-
 
 
 def main() -> None:

@@ -12,7 +12,7 @@ from .approvals import ApprovalWaiters
 from .config import Settings
 from .connectors import build_catalog
 from .motor import Engine, Journal, Policy
-from .motor.canonical import sha256_hex
+from .motor.canonical import KeyCollision, NormalizedArgs, normalize_args, omitted, sha256_hex
 from .registry import Agent, Registry
 from .schemas import TraceEvent, now_iso
 from .store import Store
@@ -37,6 +37,19 @@ class Outcome:
 
 def cache_key(tool_id: str, args: dict[str, Any]) -> str:
     return hashlib.sha256(f"{tool_id}::{json.dumps(args, sort_keys=True, ensure_ascii=False)}".encode()).hexdigest()
+
+
+MAX_TOOL_NAME = 128
+
+
+def tool_label(tool_id: str) -> str:
+    """El nombre de la tool llega del agente y se escribe en la cadena en cada intento: se acota aquí.
+    Un nombre largo o no imprimible nunca es una tool declarada, así que basta con un rótulo y su hash."""
+    if len(tool_id) <= MAX_TOOL_NAME and tool_id.isprintable():
+        return tool_id
+    digest = hashlib.sha256(tool_id.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    head = tool_id[:32].encode("ascii", "backslashreplace").decode()
+    return f"{head}...[{len(tool_id)} caracteres, sha256 {digest}]"
 
 
 def _capa(rule_id: str) -> str:
@@ -82,20 +95,25 @@ class Aduana:
     # ---------- pipeline ----------
     async def execute(self, agent: Agent, tool_id: str, args: dict[str, Any], wait: bool = True) -> Outcome:
         trace_id = uuid.uuid4().hex
+        tool_id = tool_label(tool_id)
         if self.store.is_revoked(agent.id):
-            return self._block(agent, tool_id, args, "Agente revocado: acceso cortado.", "revocado", trace_id)
+            return self._block(agent, tool_id, omitted("no evaluado: agente revocado"),
+                               "Agente revocado: acceso cortado.", "revocado", trace_id)
 
         d = self.engine.evaluate(agent.id, tool_id, args, trace_id)
         if d.decision == "DENY":
-            self._record(agent, tool_id, args, "block", d.reason, _capa(d.rule_id), trace_id, d.authorization_id)
+            self._record(agent, tool_id, d.args, "block", d.reason, _capa(d.rule_id), trace_id, d.authorization_id)
             return Outcome("blocked", "block", d.reason, trace_id=trace_id, authorization_id=d.authorization_id)
         if d.decision == "REQUIRE_APPROVAL":
-            return await self._request_approval(agent, tool_id, args, d.reason, trace_id, d.authorization_id,
+            return await self._request_approval(agent, tool_id, d.args, d.reason, trace_id, d.authorization_id,
                                                 d.action_digest, wait)
-        return await self._run(agent, tool_id, args, trace_id, d.authorization_id, d.action_digest)
+        return await self._run(agent, tool_id, d.args, trace_id, d.authorization_id, d.action_digest)
 
-    async def _run(self, agent: Agent, tool_id: str, args: dict, trace_id: str, auth_id: str, digest: str,
+    async def _run(self, agent: Agent, tool_id: str, args: NormalizedArgs, trace_id: str, auth_id: str, digest: str,
                    approval_id: str | None = None) -> Outcome:
+        if not isinstance(args, NormalizedArgs):
+            raise TypeError("_run solo ejecuta los argumentos que el motor evaluó (Decision.args o "
+                            "normalize_args(...)). Pasar el dict recibido permite evaluar un valor y ejecutar otro.")
         spec = self.catalog[tool_id]
         key = cache_key(tool_id, args)
         if spec.ttl:
@@ -139,7 +157,7 @@ class Aduana:
         return Outcome("ok", "allow", "Permitido.", raw, spec.cost, False, approval_id, trace_id, auth_id)
 
     # ---------- aprobaciones ----------
-    async def _request_approval(self, agent: Agent, tool_id: str, args: dict, reason: str, trace_id: str,
+    async def _request_approval(self, agent: Agent, tool_id: str, args: NormalizedArgs, reason: str, trace_id: str,
                                 auth_id: str, digest: str, wait: bool) -> Outcome:
         aid = "apr_" + uuid.uuid4().hex[:10]
         self.store.add_approval({"id": aid, "agente": agent.id, "herramienta": tool_id, "args": args,
@@ -180,7 +198,11 @@ class Aduana:
         if not self.store.claim_approval(aid):  # I9: otra decisión ya la tomó
             return self._outcome_from_approval(aid)
         agent = self.registry.agents[ap["agente"]]
-        tool, args, trace = ap["herramienta"], ap["args"], ap["trace_id"]
+        tool, trace = ap["herramienta"], ap["trace_id"]
+        try:
+            args = normalize_args(ap["args"])  # se guardaron normalizados: si ya no lo están, alguien los editó
+        except KeyCollision as exc:
+            args = omitted(f"llaves que quedan iguales al normalizar: {exc}")
 
         # I8: la acción que se aprueba debe ser exactamente la que se pidió
         if self.engine.action_digest(agent.id, tool, args) != ap.get("action_digest"):

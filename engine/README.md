@@ -10,7 +10,7 @@ decisión propio (`src/aduana/motor/`). Diseño: `../docs/STACK-2.md`. Especific
 ```bash
 cd engine
 uv sync
-uv run pytest                      # 23 pruebas: las 3 jugadas, seguridad y 13 ataques
+uv run pytest                      # las 3 jugadas, garantías de seguridad y pruebas de ataque
 uv run python scripts/demo_events.py   # respaldo de la demo sin IA
 ADUANA_OFFLINE=1 uv run aduana     # servidor en http://127.0.0.1:8000
 ```
@@ -36,7 +36,7 @@ Cada agente **solo ve** las tools que su política le permite. Más: `aduana_who
 Prueba por script: `uv run python scripts/mcp_smoke.py http://127.0.0.1:8000/mcp aduana_fintech_01`.
 
 ## Pipeline (`src/aduana/core.py`)
-token → revocado? → **motor v2** (acción declarada → tamaño → schema estricto → reglas de `policies/policy.yaml`:
+token → revocado? → **motor v2** (tamaño → normalización → acción declarada → schema estricto → reglas de `policies/policy.yaml`:
 default-deny, gana lo más restrictivo, lo desconocido falla cerrado) → aprobación humana (pausa real, atada a la acción,
 ejecución única) → **caché**/presupuesto atómico → conector (llave de la bóveda) → **filtro anti-injection** → caja negra.
 

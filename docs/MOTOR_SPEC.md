@@ -34,11 +34,21 @@ Reproducido contra el motor actual (ver `test_ataques.py`):
 - **I3. Falla cerrado ante lo desconocido.** Un campo ausente o con tipo incompatible es *desconocido*:
   no calza con reglas `allow`, **sí** calza con reglas `deny` y `require_approval` (semántica v2 de PRÆTORE).
 - **I4. Sin truncar.** Los argumentos se evalúan completos. Si su JSON canónico supera `MAX_ARGS_BYTES` (8.192),
-  la decisión es `DENY` con `rule_id = "guard:oversize"`.
-- **I5. Normalización antes de evaluar.** Todo string pasa por NFKC y se eliminan caracteres de formato
-  (categoría Unicode `Cf`: zero-width, BOM). Las reglas se evalúan sobre el valor normalizado.
+  la decisión es `DENY` con `rule_id = "guard:oversize"`. El tamaño se mide dos veces: sobre lo recibido (el relleno
+  invisible desaparece al normalizar, pero ya ocupó memoria y disco) y sobre lo normalizado (NFKC también expande).
+  Antes del motor, la capa HTTP rechaza con 413 todo cuerpo de más de 64 KB, y el nombre de la tool se acota a 128
+  caracteres imprimibles antes de escribirse en la cadena.
+- **I5. Normalización antes de evaluar.** Todo string, llaves incluidas, pasa por NFKC y se eliminan caracteres de
+  formato (categoría Unicode `Cf`: zero-width, BOM), hasta el punto fijo, de modo que normalizar es idempotente.
+  Si dos llaves distintas quedan iguales al normalizar, la decisión es `DENY` con `rule_id = "guard:schema"`.
+- **I5b. Lo evaluado es lo ejecutado.** `Decision.args` (tipo `NormalizedArgs`) es la única versión de los argumentos
+  que el pipeline entrega al conector, guarda en la aprobación, usa como llave de caché y muestra en el panel.
+  Lo recibido no sale del motor. Cuando los argumentos se niegan por tamaño o por ambigüedad, se guarda un marcador
+  con su `raw_sha256` en lugar del contenido.
 - **I6. Schema estricto.** Los argumentos se validan contra el `schema` del `ToolSpec`: tipos, campos requeridos
   y `additionalProperties: false` por defecto. Si no valida → `DENY` con `rule_id = "guard:schema"`.
+  El validador solo entiende objetos planos con campos `string`, `number`, `integer` o `boolean`; un `ToolSpec`
+  con otra cosa impide arrancar el servidor.
 - **I7. Acciones declaradas.** Toda tool que el motor evalúa debe estar en `actions` de la policy.
   Si no → `DENY` con `rule_id = "guard:unclassified"`.
 - **I8. Aprobación atada a la acción.** La aprobación guarda `action_digest`. Al decidir se recalcula;
@@ -169,6 +179,7 @@ class Decision:
     rule_id: str            # regla que decidió, o "guard:<nombre>" / "default_deny"
     reason: str             # legible, en español
     action_digest: str      # sha256(canónico(agent_id, tool, args_normalizados, policy_digest))
+    args: NormalizedArgs    # lo que se evaluó; es lo único que el pipeline ejecuta y guarda (I5b)
     authorization_id: str   # entry_hash de la entrada "authorize" en la cadena
 
 class Engine:
