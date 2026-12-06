@@ -73,7 +73,7 @@ class Aduana:
         if unknown:
             raise RuntimeError(f"La policy nombra agentes que no existen en agents.yaml: {unknown}. "
                                "Una regla para un id mal escrito no le da permiso a nadie.")
-        self.journal = Journal(self.s.audit_log)
+        self.journal = Journal(self.s.audit_log, self.s.signing_key)
         self.engine = Engine(self.policy, self.journal, {t: s.schema for t, s in self.catalog.items()})
         self.waiters = ApprovalWaiters()
         for a in self.registry.agents.values():
@@ -233,21 +233,23 @@ class Aduana:
         except KeyCollision as exc:
             args = omitted(f"llaves que quedan iguales al normalizar: {exc}")
 
-        # I8: la acción que se aprueba debe ser exactamente la que se pidió
-        if self.engine.action_digest(agent.id, tool, args) != ap.get("action_digest"):
+        # I8: la acción que se aprueba debe ser exactamente la que se pidió. Se compara contra la cadena firmada,
+        # no contra la fila de la base de datos, que es justo lo que alguien podría haber editado.
+        requested = self.journal.requested_digest(aid)
+        if self.engine.action_digest(agent.id, tool, args) != requested:  # None si nunca se pidió
             self.store.resolve_approval(aid, "invalidada", approver, now_iso(), None)
             self._block(agent, tool, args, "Aprobacion invalidada: la solicitud no coincide con la pedida.",
                         "approval", trace, aid)
         elif decision == "reject":
-            self.journal.append("approval_decided", agent=agent.id, tool=tool, action_digest=ap["action_digest"],
+            self.journal.append("approval_decided", agent=agent.id, tool=tool, action_digest=requested,
                                 approval_id=aid, approver=approver, decision="DENY", trace_id=trace)
             self.store.resolve_approval(aid, "rechazado", approver, now_iso(), None)
             self._record(agent, tool, args, "block", f"Rechazado por {approver}.", "approval",
                          trace, ap["authorization_id"], 0, False, aid)
         else:
-            self.journal.append("approval_decided", agent=agent.id, tool=tool, action_digest=ap["action_digest"],
+            self.journal.append("approval_decided", agent=agent.id, tool=tool, action_digest=requested,
                                 approval_id=aid, approver=approver, decision="ALLOW", trace_id=trace)
-            out = await self._run(agent, tool, args, trace, ap["authorization_id"], ap["action_digest"], aid)
+            out = await self._run(agent, tool, args, trace, ap["authorization_id"], requested, aid)
             self.store.resolve_approval(aid, "aprobado", approver, now_iso(),
                                         {"status": out.status, "decision": out.decision,
                                          "motivo": f"Aprobado por {approver}." if out.status == "ok" else out.motivo,
@@ -262,7 +264,7 @@ class Aduana:
     def integrity(self) -> dict[str, Any]:
         ok, broken_at = self.journal.verify()
         return {"valid": ok, "broken_at": broken_at, "entries": sum(1 for _ in self.journal.entries()),
-                "policy_digest": self.policy.digest, "checked_at": now_iso()}
+                "policy_digest": self.policy.digest, "public_key": self.journal.public_key, "checked_at": now_iso()}
 
     def overview(self) -> dict[str, Any]:
         agents = []

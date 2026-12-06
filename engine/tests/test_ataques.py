@@ -447,3 +447,143 @@ def test_36_dos_agentes_con_el_mismo_token_no_arranca(tmp_path, monkeypatch):
     with pytest.raises(RegistryError, match="repetido"):
         _aduana_con(tmp_path, monkeypatch, "agents.yaml",
                     lambda d: d["agents"][1].update(token=d["agents"][0]["token"]))
+
+
+# --- Evidencia: la cadena está firmada y es la referencia de lo que se pidió aprobar ---
+
+def _reescribir_cadena(log, cambiar):
+    """Lo que haría alguien con acceso al archivo pero sin la llave: cambia entradas y recalcula todos los hashes."""
+    from aduana.motor.journal import GENESIS, entry_hash
+    prev, out = GENESIS, []
+    for line in log.read_text().splitlines():
+        e = json.loads(line)
+        cambiar(e)
+        e["prev_hash"] = prev
+        e["entry_hash"] = prev = entry_hash(e)
+        out.append(json.dumps(e, ensure_ascii=False))
+    log.write_text("\n".join(out) + "\n")
+
+
+async def _aprobacion_pendiente(aduana):
+    out = await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                               {"cliente": "Y", "monto_uf": 100}, wait=False)
+    return out.aprobacion_id
+
+
+async def test_37_editar_monto_y_digest_en_la_base_no_alcanza(aduana):
+    """El digest es un hash sin secreto: quien edita la fila puede recalcularlo. La cadena guarda el original."""
+    from aduana.motor.canonical import normalize_args
+    aid = await _aprobacion_pendiente(aduana)
+    nuevos = {"cliente": "Y", "monto_uf": 4999}
+    digest = aduana.engine.action_digest("fintech_01", "payments.approve_credit_line", normalize_args(nuevos))
+    aduana.store._q("UPDATE aprobaciones SET args=?, action_digest=? WHERE id=?", (json.dumps(nuevos), digest, aid))
+    calls = spy(aduana, "payments")
+    res = await aduana.decide(aid, "approve", "ana")
+    assert res.status != "ok"
+    assert calls == []
+    assert aduana.store.approval(aid)["estado"] == "invalidada"
+
+
+async def test_38_aprobacion_que_no_esta_en_la_cadena_no_se_ejecuta(aduana):
+    """Una fila insertada a mano en la base de datos nunca fue pedida por un agente ni evaluada por el motor."""
+    from aduana.motor.canonical import normalize_args
+    args = {"cliente": "Z", "monto_uf": 4999}
+    digest = aduana.engine.action_digest("fintech_01", "payments.approve_credit_line", normalize_args(args))
+    aduana.store.add_approval({"id": "apr_falsa", "agente": "fintech_01", "herramienta": "payments.approve_credit_line",
+                               "args": args, "trace_id": "t", "authorization_id": "a", "creada": "2026-12-06T00:00:00Z",
+                               "action_digest": digest})
+    calls = spy(aduana, "payments")
+    res = await aduana.decide("apr_falsa", "approve", "ana")
+    assert res.status != "ok" and calls == []
+
+
+async def test_39_reescribir_la_cadena_entera_se_detecta_por_la_firma(aduana):
+    aid = await _aprobacion_pendiente(aduana)
+    await aduana.decide(aid, "approve", "jefe_compliance")
+    assert aduana.integrity()["valid"] is True
+    log = aduana.s.audit_log
+
+    def cambiar(e):
+        if e.get("approver"):
+            e["approver"] = "otra_persona"
+
+    _reescribir_cadena(log, cambiar)
+    from aduana.motor.journal import verify_file
+    assert verify_file(log, None) == (True, None)  # los hashes cuadran: sin firma esto pasaba por íntegro
+    assert aduana.integrity()["valid"] is False
+    # quitar las firmas tampoco sirve
+    log.write_text("\n".join(json.dumps({k: v for k, v in json.loads(line).items() if k != "sig"})
+                             for line in log.read_text().splitlines()) + "\n")
+    assert aduana.integrity()["valid"] is False
+
+
+async def test_40_el_motor_no_arranca_sobre_una_cadena_rota(aduana):
+    from aduana.config import Settings
+    from aduana.core import Aduana
+    from aduana.motor import JournalError
+    await aduana.execute(agent(aduana, "fintech_01"), "croma.cmf_sanctions_search", {"query": "banco"})
+    segunda = Aduana(Settings(data_dir=aduana.s.data_dir))  # reinicio normal: retoma la misma cadena
+    await segunda.execute(agent(segunda, "fintech_01"), "croma.leychile_norms_search", {"query": "fintech"})
+    entradas = chain(segunda)
+    assert [e["seq"] for e in entradas] == list(range(1, len(entradas) + 1)) and segunda.integrity()["valid"] is True
+
+    log = aduana.s.audit_log
+    log.write_text(log.read_text().replace('"ALLOW"', '"DENY"', 1))
+    with pytest.raises(JournalError, match="no verifica en la entrada 1"):
+        Aduana(Settings(data_dir=aduana.s.data_dir))
+
+
+async def test_41_una_cadena_firmada_con_otra_llave_no_se_acepta(aduana):
+    from aduana.config import Settings
+    from aduana.core import Aduana
+    from aduana.motor import JournalError
+    await aduana.execute(agent(aduana, "fintech_01"), "croma.cmf_sanctions_search", {"query": "banco"})
+    assert aduana.s.signing_key.stat().st_mode & 0o777 == 0o600
+    aduana.s.signing_key.unlink()  # se pierde la llave: se generaría otra y la evidencia vieja quedaría sin respaldo
+    with pytest.raises(JournalError):
+        Aduana(Settings(data_dir=aduana.s.data_dir))
+
+
+async def test_42_la_cadena_se_verifica_fuera_del_servidor(aduana, capsys):
+    from aduana.verify_cli import main
+    aid = await _aprobacion_pendiente(aduana)
+    await aduana.decide(aid, "approve", "jefe_compliance")
+    log, pub = str(aduana.s.audit_log), aduana.integrity()["public_key"]
+    assert main([log, "--pubkey", pub]) == 0 and "VALIDA" in capsys.readouterr().out
+
+    assert main([log, "--pubkey", _otra_llave_publica()]) == 1
+    _reescribir_cadena(aduana.s.audit_log, lambda e: e.update(approver="otra_persona") if e.get("approver") else None)
+    assert main([log]) == 0  # solo hashes: no ve la reescritura
+    assert main([log, "--pubkey", pub]) == 1 and "ROTA en la entrada 1" in capsys.readouterr().out
+
+
+def _otra_llave_publica() -> str:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from aduana.motor.journal import public_key_b64
+    return public_key_b64(Ed25519PrivateKey.generate().public_key())
+
+
+async def test_43_una_aprobacion_pendiente_sobrevive_a_un_reinicio(aduana):
+    """La referencia de lo pedido se reconstruye desde la cadena al arrancar."""
+    from aduana.config import Settings
+    from aduana.core import Aduana
+    aid = await _aprobacion_pendiente(aduana)
+    segunda = Aduana(Settings(data_dir=aduana.s.data_dir))
+    res = await segunda.decide(aid, "approve", "ana")
+    assert res.status == "ok" and "LC-" in res.content
+
+
+def test_44_empalmar_entradas_validas_de_dos_cadenas_se_detecta(tmp_path):
+    """Cada entrada trae hash y firma correctos y el seq cuadra; lo único que falla es el enlace con la anterior."""
+    from aduana.motor import Journal
+    key = tmp_path / "key"
+    a, b = Journal(tmp_path / "a.log", key), Journal(tmp_path / "b.log", key)
+    for j, decision in ((a, "DENY"), (b, "ALLOW")):
+        j.append("authorize", decision=decision)
+        j.append("executed", decision=decision)
+    assert a.verify() == (True, None) and b.verify() == (True, None)
+    empalme = tmp_path / "c.log"
+    empalme.write_text(a.path.read_text().splitlines()[0] + "\n" + b.path.read_text().splitlines()[1] + "\n")
+    from aduana.motor.journal import verify_file
+    assert verify_file(empalme, a._key.public_key()) == (False, 2)

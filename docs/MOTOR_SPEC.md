@@ -51,14 +51,21 @@ Reproducido contra el motor actual (ver `test_ataques.py`):
   con otra cosa impide arrancar el servidor.
 - **I7. Acciones declaradas.** Toda tool que el motor evalúa debe estar en `actions` de la policy.
   Si no → `DENY` con `rule_id = "guard:unclassified"`.
-- **I8. Aprobación atada a la acción.** La aprobación guarda `action_digest`. Al decidir se recalcula;
-  si no coincide, no se ejecuta.
+- **I8. Aprobación atada a la acción.** Al pedir una aprobación, su `action_digest` queda en la entrada
+  `approval_requested` de la cadena firmada. Al decidir se recalcula sobre los argumentos guardados y se compara
+  contra la cadena, no contra la fila de la base de datos; si no coincide o la aprobación nunca pasó por la cadena,
+  no se ejecuta. Alcance: resiste a quien puede escribir en SQLite. No resiste a quien además tiene la llave de
+  firma, porque puede fabricar una cadena válida.
 - **I9. Ejecución única.** Una aprobación pasa de `pendiente` a `ejecutando` con un `UPDATE … WHERE estado='pendiente'`;
   solo quien obtiene `rowcount == 1` ejecuta.
 - **I10. Presupuesto atómico.** Los créditos se reservan antes de llamar al conector con un solo `UPDATE` condicional,
-  y se devuelven si el conector falla.
+  y se devuelven si el conector falla. El presupuesto limita las llamadas reales a terceros. La caché es compartida
+  entre agentes y servir desde ella no cuesta créditos: un agente sin saldo puede recibir una respuesta que otro ya
+  pagó, siempre que la policy le permita esa misma tool con esos mismos argumentos. Es una decisión de producto:
+  lo cacheado ya pasó por la bóveda y el filtro antes de guardarse.
 - **I11. Todo queda en la cadena.** Autorización, solicitud y decisión de aprobación (con aprobador), ejecución
-  (con hash del resultado) y bloqueos quedan en el mismo registro encadenado.
+  (con hash del resultado) y bloqueos quedan en el mismo registro encadenado y firmado. Al arrancar, el motor
+  verifica la cadena existente y no inicia si está rota.
 - **I12. Admin separado del agente.** `/v1/admin/*` exige siempre `X-Admin-Token`. Si no hay uno configurado,
   se genera al iniciar y se muestra solo en la consola del servidor.
 
@@ -192,8 +199,9 @@ class Engine:
 
 # engine/src/aduana/motor/journal.py
 class Journal:
-    def __init__(self, path: Path, signing_key: Path | None = None): ...
+    def __init__(self, path: Path, signing_key: Path | None = None): ...  # verifica lo existente o no arranca
     def append(self, event: str, **fields) -> str: ...      # devuelve entry_hash
+    def requested_digest(self, approval_id: str) -> str | None: ...  # lo que se pidió aprobar (I8)
     def entries(self) -> Iterator[dict]: ...
     def verify(self) -> tuple[bool, int | None]: ...        # (ok, seq donde se rompe)
 ```
@@ -233,9 +241,27 @@ JSONL append-only. Cada línea:
 | `executed` | El conector respondió | `result_hash`, `cost`, `cache_hit` |
 | `blocked` | Bloqueo fuera del motor (revocado, presupuesto, injection en la respuesta, error del conector) | `layer`, `reason` |
 
-**Firma (si hay tiempo):** clave Ed25519 en `data/aduana_ed25519` (se crea al iniciar), `sig = sign(entry_hash)`
-en base64. `/v1/admin/evidence` incluye la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba
-cadena y firmas sin acceso al servidor. Dependencia: `cryptography`.
+**Firma.** Llave Ed25519 en `data/aduana_ed25519` (se crea al iniciar con permisos 0600; `ADUANA_SIGNING_KEY`
+permite guardarla fuera de `data/`). `sig = sign(entry_hash)` en base64. `/v1/admin/integrity` y
+`/v1/admin/evidence` incluyen la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba cadena y firmas
+sin acceso al servidor.
+
+Qué detecta cada capa:
+
+| Manipulación | Hash | Firma |
+|---|---|---|
+| Cambiar, borrar o reordenar entradas | sí | sí |
+| Empalmar entradas de otra cadena | sí | sí |
+| Reescribir la cadena entera recalculando los hashes | no | sí |
+| Cortar las últimas entradas | no | no |
+| Reescribir la cadena teniendo la llave privada | no | no |
+
+Las dos últimas filas son límites conocidos. Para cubrirlas hay que sacar algo del servidor: publicar
+periódicamente el último `entry_hash` en un lugar que el servidor no pueda reescribir, y guardar la llave
+privada fuera de la máquina (HSM o servicio de firma).
+
+Si la cadena en disco no verifica al arrancar (fue editada, viene del motor anterior o se firmó con otra llave),
+el servidor no inicia y pide mover el archivo. Seguir escribiendo sobre una cadena rota la daría por buena.
 
 ### 5b. Estados de una aprobación
 

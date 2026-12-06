@@ -28,3 +28,8 @@ class Settings:
     @property
     def audit_log(self) -> Path:
         return self.data_dir / "audit.log"
+
+    @property
+    def signing_key(self) -> Path:
+        """Llave Ed25519 que firma la cadena. ADUANA_SIGNING_KEY permite guardarla fuera de data/."""
+        return Path(os.getenv("ADUANA_SIGNING_KEY") or self.data_dir / "aduana_ed25519")

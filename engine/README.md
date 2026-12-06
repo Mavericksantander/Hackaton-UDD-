@@ -56,7 +56,10 @@ ejecución única) → **caché**/presupuesto atómico → conector (llave de la
 
 ## Para iterar
 - Reglas nuevas: `policies/policy.yaml`. Se valida al arrancar: si tiene un error, el servidor no inicia.
-- Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`).
+- Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`), o sin servidor:
+  `uv run aduana-verify data/audit.log --pubkey <public_key de /v1/admin/integrity>`.
+- La cadena va firmada con `data/aduana_ed25519` (se crea sola). Si borras esa llave o traes un `audit.log` de otra
+  instalación, el servidor no arranca: mueve el `audit.log` viejo a otro lugar para empezar una cadena nueva.
 - `/v1/admin/*` exige siempre `X-Admin-Token`. Si no defines `ADUANA_ADMIN_TOKEN`, se genera uno y se muestra en la consola.
-- Pendientes conocidos: confirmar los endpoints de Croma; panel React; firma Ed25519 de la cadena; el filtro
-  anti-injection es por patrones.
+- Pendientes conocidos: confirmar los endpoints de Croma; panel React; anclar el último hash de la cadena fuera
+  del servidor; el filtro anti-injection es por patrones.
