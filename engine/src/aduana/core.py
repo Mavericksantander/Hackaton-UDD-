@@ -69,6 +69,10 @@ class Aduana:
         missing = sorted(self.policy.actions - set(self.catalog))
         if missing:
             raise RuntimeError(f"La policy declara tools que ningún conector ofrece: {missing}")
+        unknown = sorted(self.policy.agent_ids - set(self.registry.agents))
+        if unknown:
+            raise RuntimeError(f"La policy nombra agentes que no existen en agents.yaml: {unknown}. "
+                               "Una regla para un id mal escrito no le da permiso a nadie.")
         self.journal = Journal(self.s.audit_log)
         self.engine = Engine(self.policy, self.journal, {t: s.schema for t, s in self.catalog.items()})
         self.waiters = ApprovalWaiters()

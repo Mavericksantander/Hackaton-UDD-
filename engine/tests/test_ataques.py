@@ -341,3 +341,109 @@ async def test_30_un_revocado_no_puede_pedir_aprobaciones(aduana):
     assert out.status == "blocked" and "revocado" in out.motivo.lower()
     assert aduana.store.approvals() == []  # no le deja trabajo a un humano
     assert [e["event"] for e in chain(aduana)] == ["blocked"]  # ni siquiera se evalúa
+
+
+# --- La policy y agents.yaml fallan cerrado: lo que el motor no entiende impide arrancar ---
+
+def _policy(**regla):
+    base = {"id": "r", "action": "croma.cmf_sanctions_search", "effect": "allow"}
+    return {"format_version": 1, "actions": ["croma.cmf_sanctions_search"], "rules": [{**base, **regla}]}
+
+
+def test_31_typo_en_agents_no_convierte_la_regla_en_permiso_para_todos():
+    """Con `agent:` la restricción se ignoraba y la regla allow aplicaba a cualquier agente."""
+    from aduana.motor import Policy, PolicyError
+    with pytest.raises(PolicyError, match="rules.0.agent: clave desconocida"):
+        Policy.from_dict(_policy(agent=["fintech_01"]))
+    with pytest.raises(PolicyError, match="rules.0.param: clave desconocida"):  # el límite se perdía igual
+        Policy.from_dict(_policy(param=[{"field": "monto_uf", "op": "lte", "value": 5000}]))
+    with pytest.raises(PolicyError, match="rules.0.params.0.valor: clave desconocida"):
+        Policy.from_dict(_policy(params=[{"field": "monto_uf", "op": "lte", "valor": 5000}]))
+    raw = _policy()
+    raw["rule"] = raw.pop("rules")  # una policy sin reglas niega todo, pero en silencio
+    with pytest.raises(PolicyError, match="rule: clave desconocida"):
+        Policy.from_dict(raw)
+
+
+@pytest.mark.parametrize("regla", [
+    {"effect": "deny", "agents": ["externo_15"]},
+    {"effect": "require_approval", "agents": ["externo_15"]},
+    {"agents": []},
+    {"agents": "fintech_01"},
+], ids=["deny", "require_approval", "lista-vacia", "string"])
+def test_32_agents_solo_restringe_reglas_allow_y_debe_ser_una_lista(regla):
+    from aduana.motor import Policy, PolicyError
+    with pytest.raises(PolicyError):
+        Policy.from_dict(_policy(**regla))
+
+
+@pytest.mark.parametrize("regla", [
+    {"effect": "permitir"},
+    {"action": "croma.no_declarada"},
+    {"action": []},
+    {"id": ""},
+    {"params": [{"field": "q", "op": "contiene", "value": "x"}]},
+    {"params": [{"field": "q", "op": "matches", "value": "("}]},
+    {"params": [{"field": "q", "op": "matches", "value": "a" * 513}]},
+    {"params": [{"field": "n", "op": "gt", "value": "5000"}]},
+    {"params": [{"field": "n", "op": "gt", "value": True}]},
+    {"params": [{"field": "n", "op": "one_of", "value": "abc"}]},
+    {"params": [{"field": "n", "op": "prefix", "value": 1}]},
+    {"params": [{"op": "exists"}]},
+], ids=["effect", "accion-no-declarada", "sin-accion", "id-vacio", "op", "regex-invalida", "regex-larga",
+        "gt-texto", "gt-bool", "one_of", "prefix", "sin-field"])
+def test_33_la_policy_se_valida_al_cargar(regla):
+    from aduana.motor import Policy, PolicyError
+    with pytest.raises(PolicyError):
+        Policy.from_dict(_policy(**regla))
+
+
+def test_33b_ids_repetidos_y_version_de_formato():
+    from aduana.motor import Policy, PolicyError
+    raw = _policy()
+    raw["rules"].append(dict(raw["rules"][0]))
+    with pytest.raises(PolicyError, match="repetido"):
+        Policy.from_dict(raw)
+    with pytest.raises(PolicyError):
+        Policy.from_dict({**_policy(), "format_version": 2})
+    with pytest.raises(PolicyError, match="acción inválida"):
+        Policy.from_dict({**_policy(action="con espacio"), "actions": ["con espacio"]})
+
+
+def _aduana_con(tmp_path, monkeypatch, archivo, editar):
+    import shutil
+
+    import yaml
+
+    from aduana.config import Settings
+    from aduana.core import Aduana
+
+    monkeypatch.setenv("ADUANA_OFFLINE", "1")
+    pol = tmp_path / "policies"
+    shutil.copytree(Settings(data_dir=tmp_path / "d0").policy_dir, pol)
+    data = yaml.safe_load((pol / archivo).read_text(encoding="utf-8"))
+    editar(data)
+    (pol / archivo).write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return Aduana(Settings(data_dir=tmp_path / "d1", policy_dir=pol))
+
+
+def test_34_agente_mal_escrito_en_la_policy_no_arranca(tmp_path, monkeypatch):
+    def editar(policy):
+        next(r for r in policy["rules"] if r["id"] == "allow-externo")["agents"] = ["externo_51"]
+    with pytest.raises(RuntimeError, match="externo_51"):
+        _aduana_con(tmp_path, monkeypatch, "policy.yaml", editar)
+
+
+def test_35_agents_yaml_con_permisos_del_motor_anterior_no_arranca(tmp_path, monkeypatch):
+    """Un `allow:` olvidado en agents.yaml ya no da permisos; aceptarlo en silencio haría creer que sí."""
+    from aduana.registry import RegistryError
+    with pytest.raises(RegistryError, match="los permisos van en policy.yaml"):
+        _aduana_con(tmp_path, monkeypatch, "agents.yaml",
+                    lambda d: d["agents"][0].update(allow=["payments.approve_credit_line"]))
+
+
+def test_36_dos_agentes_con_el_mismo_token_no_arranca(tmp_path, monkeypatch):
+    from aduana.registry import RegistryError
+    with pytest.raises(RegistryError, match="repetido"):
+        _aduana_con(tmp_path, monkeypatch, "agents.yaml",
+                    lambda d: d["agents"][1].update(token=d["agents"][0]["token"]))

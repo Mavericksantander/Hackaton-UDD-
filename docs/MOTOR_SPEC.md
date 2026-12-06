@@ -135,7 +135,7 @@ y `approve-any-credit-line` aplica siempre, así que una línea de crédito nunc
 | `id` | sí | Único; queda en la decisión y en la cadena |
 | `action` | sí | Una tool o lista; cada una debe estar en `actions` |
 | `effect` | sí | `allow`, `require_approval` o `deny` |
-| `agents` | no | Lista de ids. En `allow` restringe a quién aplica. En `deny`/`require_approval` se ignora para no dejar escapar a un agente no listado (igual que `required_capability` en PRÆTORE) |
+| `agents` | no | Lista de ids que existen en `agents.yaml`. Solo se admite en reglas `allow`, donde restringe a quién aplica. Una regla `deny` o `require_approval` aplica siempre a todos, así que ponerle `agents` es un error de carga |
 | `params` | no | Condiciones sobre los argumentos, todas en AND |
 
 ### Operadores
@@ -154,8 +154,11 @@ Una regla calza si ninguna condición es `False` **y**:
 - `allow`: ninguna es `UNKNOWN`;
 - `deny` / `require_approval`: `UNKNOWN` cuenta como calce.
 
-La policy se valida al cargar: ids únicos, `action` declarada, `op` conocido, regex compilable y de
-largo ≤ 512. Si algo falla, el servidor no arranca.
+La policy se valida al cargar con modelos que no aceptan claves desconocidas, ni en la raíz, ni en una regla,
+ni en una condición: un typo como `agent:` o `param:` impide arrancar en vez de dejar la regla sin su restricción.
+También se revisan ids únicos, `action` declarada, `op` conocido con un `value` del tipo que espera, regex
+compilable y de largo ≤ 512, y que cada id de `agents` exista en `agents.yaml`. `agents.yaml` se valida igual:
+solo admite `id`, `name`, `token` y `budget`, sin ids ni tokens repetidos. Si algo falla, el servidor no arranca.
 
 `policy_digest = sha256(JSON canónico de la policy)`; va en cada decisión y en cada entrada de la cadena.
 
