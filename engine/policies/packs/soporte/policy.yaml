@@ -10,12 +10,14 @@ actions:
 
 rules:
   - id: deny-refund-over-limit
+    reason: "Reembolso sobre el tope de $200.000."
     action: crm.issue_refund
     effect: deny
     params:
       - {field: monto_clp, op: gt, value: 200000}
 
   - id: approve-refund-over-50k
+    reason: "Reembolso sobre $50.000: lo aprueba una persona."
     action: crm.issue_refund
     effect: require_approval
     params:

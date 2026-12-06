@@ -9,12 +9,14 @@ actions:
 
 rules:
   - id: approve-send-externo
+    reason: "Correo a un destinatario externo: lo aprueba una persona."
     action: mail.send_email
     effect: require_approval
     params:
       - {field: to, op: matches, value: '^(?!.*@miempresa\.cl$)'}
 
   - id: approve-send-con-adjunto
+    reason: "Correo con adjunto: lo aprueba una persona."
     action: mail.send_email
     effect: require_approval
     params:

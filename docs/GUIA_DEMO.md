@@ -78,4 +78,4 @@ Sirve para responder "¿y si mi empresa no usa Croma?". Cada perfil trae sus jug
 5. Para conectar un sistema real: `engine/README.md`, sección *Más allá de Croma* (`connectors.yaml` con `mcp_proxy` / `http`).
 
 ## Deck del pitch
-`docs/pitch/aduana-pitch.html` (un solo archivo, se abre con doble clic; `F` pantalla completa, `→` avanza etapas). El slide 6 abre el panel real en `http://127.0.0.1:5173` (tecla `L`; otro puerto: `?panel=URL`). Si el panel no está arriba, salta ese slide y usa la demo simulada del slide 5.
+`docs/pitch/aduana-pitch.html` (7 slides, un solo archivo, se abre con doble clic; `F` pantalla completa, `→` avanza, `N` notas del presentador; frases en `docs/pitch/frases.md`). El slide 5 abre el panel real en `http://127.0.0.1:5173` (tecla `L`; otro puerto: `?panel=URL`). Si el panel no está arriba, el slide 4 trae la misma demo simulada como ventana de computador.

@@ -10,24 +10,28 @@ actions:
 
 rules:
   - id: deny-sql-escritura
+    reason: "El agente es de solo lectura: no puede modificar datos."
     action: warehouse.run_query
     effect: deny
     params:
       - {field: sql, op: matches, value: '(?i)\b(drop|delete|update|insert|alter|truncate|grant|create)\b'}
 
   - id: deny-sql-multiple
+    reason: "Una sola consulta por vez."
     action: warehouse.run_query
     effect: deny
     params:
       - {field: sql, op: matches, value: ';\s*\S'}
 
   - id: deny-limit-over-100
+    reason: "Máximo 100 filas por consulta."
     action: warehouse.run_query
     effect: deny
     params:
       - {field: limit, op: gt, value: 100}
 
   - id: approve-export
+    reason: "Exportar una tabla requiere la aprobación de una persona."
     action: warehouse.export_table
     effect: require_approval
 

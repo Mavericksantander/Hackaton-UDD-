@@ -15,18 +15,21 @@ actions:
 
 rules:
   - id: deny-terraform-destroy
+    reason: "Destruir infraestructura está prohibido para agentes."
     action: cloud.terraform
     effect: deny
     params:
       - {field: action, op: matches, value: '(?i)destroy'}
 
   - id: approve-merge-main
+    reason: "Todo cambio a main lo aprueba una persona."
     action: repo.merge_pull_request
     effect: require_approval
     params:
       - {field: target, op: eq, value: main}
 
   - id: approve-terraform-apply
+    reason: "Aplicar cambios de infraestructura requiere aprobación."
     action: cloud.terraform
     effect: require_approval
     params:
