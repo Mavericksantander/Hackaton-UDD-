@@ -660,3 +660,20 @@ def test_18_un_numero_infinito_se_niega_y_no_rompe_el_panel_ni_la_evidencia(tmp_
     assert eventos.status_code == 200 and "_omitido" in eventos.json()[0]["args"]
     assert client.get("/v1/admin/evidence", headers=adm).status_code == 200
     assert client.get("/v1/admin/integrity", headers=adm).json()["valid"] is True
+
+
+async def test_19_dos_procesos_sobre_la_misma_carpeta_no_bifurcan_la_cadena(tmp_path):
+    """Al reiniciar con una llamada en espera, el proceso viejo seguia vivo y escribia con su cola obsoleta:
+    dos entradas con el mismo numero, cadena rota y un servidor que ya no volvia a arrancar."""
+    from aduana.motor.journal import JournalError
+    viejo = Aduana(Settings(data_dir=tmp_path))
+    await viejo.authorize(agent(viejo), "shell.exec", {"command": "git push"}, wait=False)
+    nuevo = Aduana(Settings(data_dir=tmp_path))  # el reinicio: otro proceso sobre los mismos datos
+    await nuevo.authorize(agent(nuevo), "shell.exec", {"command": "ls"})
+    with pytest.raises(JournalError, match="otro proceso"):
+        await viejo.authorize(agent(viejo), "shell.exec", {"command": "ls"})
+    await nuevo.authorize(agent(nuevo), "shell.exec", {"command": "ls -la"})  # el nuevo sigue escribiendo
+    assert nuevo.integrity()["valid"] is True
+    seqs = [e["seq"] for e in chain(nuevo)]
+    assert seqs == list(range(1, len(seqs) + 1))
+    Aduana(Settings(data_dir=tmp_path))  # y el siguiente reinicio arranca

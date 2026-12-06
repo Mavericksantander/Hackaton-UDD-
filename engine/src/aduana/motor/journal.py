@@ -13,6 +13,11 @@ import base64
 import json
 import os
 import threading
+
+try:
+    import fcntl  # bloqueo entre procesos; no existe en Windows
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -88,6 +93,21 @@ def verify_file(path: Path, public_key: Ed25519PublicKey | None) -> tuple[bool, 
     return True, None
 
 
+def _last_hash(f: Any) -> str:
+    """entry_hash de la última entrada del archivo abierto, o GENESIS si está vacío."""
+    f.seek(0)
+    last = ""
+    for line in f:
+        if line.strip():
+            last = line
+    if not last:
+        return GENESIS
+    try:
+        return str(json.loads(last)["entry_hash"])
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return ""  # ilegible: no es la cola que este proceso conoce
+
+
 class Journal:
     def __init__(self, path: str | Path, signing_key: str | Path | None = None):
         self.path = Path(path)
@@ -125,7 +145,15 @@ class Journal:
             entry["entry_hash"] = entry_hash(entry)
             if self._key:
                 entry["sig"] = base64.b64encode(self._key.sign(bytes.fromhex(entry["entry_hash"]))).decode()
-            with self.path.open("a", encoding="utf-8") as f:
+            with self.path.open("a+", encoding="utf-8") as f:
+                if fcntl:
+                    fcntl.flock(f, fcntl.LOCK_EX)  # se suelta al cerrar el archivo
+                tail = _last_hash(f)
+                if tail != self._last:
+                    raise JournalError(
+                        f"{self.path} termina en una entrada que este proceso no escribió: hay otro proceso de la "
+                        "Aduana usando la misma carpeta de datos (por ejemplo, uno anterior que aún no termina de "
+                        "cerrarse). Este proceso deja de escribir para no bifurcar la cadena; deténlo y deja uno solo.")
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
             self._seq, self._last = entry["seq"], entry["entry_hash"]
             self._index(entry)
