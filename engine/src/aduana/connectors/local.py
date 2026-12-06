@@ -27,7 +27,10 @@ def canonical_path(args: dict[str, Any]) -> dict[str, Any]:
     path = os.path.expanduser(path)
     if not os.path.isabs(path):
         raise NotCanonical("'path' debe ser una ruta absoluta (el hook la resuelve contra el cwd del agente)")
-    return {**args, "path": os.path.realpath(path)}
+    try:
+        return {**args, "path": os.path.realpath(path)}
+    except ValueError as exc:  # p. ej. un byte nulo: el sistema operativo no puede resolverla
+        raise NotCanonical("'path' no es una ruta que el sistema pueda resolver") from exc
 
 
 TOOLS = [

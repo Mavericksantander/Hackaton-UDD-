@@ -630,3 +630,33 @@ def test_16b_include_mal_escrito_no_carga(tmp_path):
     carga({**base, "include": [{"file": "fragments/hook_claude_code.yaml", "agents": ["agente_fantasma"]}]})
     with pytest.raises(Exception, match="agente_fantasma"):
         Aduana(Settings(data_dir=tmp_path / "d2", policy_dir=policies))
+
+
+async def test_17_una_ruta_que_el_sistema_no_puede_resolver_se_niega_y_queda_en_la_cadena(aduana, tmp_path):
+    """Un byte nulo hacia fallar la resolucion con un error sin capturar: HTTP 500 y ningun rastro del intento."""
+    await aduana.authorize(agent(aduana), "shell.exec", {"command": "ls"})
+    antes = len(chain(aduana))
+    for tool in ("fs.read", "fs.write"):
+        out = await aduana.authorize(agent(aduana), tool, {"path": str(tmp_path) + "/z\x00.env"})
+        assert out.status == "blocked" and "no es una ruta que el sistema pueda resolver" in out.motivo
+    nuevas = chain(aduana)[antes:]
+    assert [e["event"] for e in nuevas] == ["blocked", "blocked"] and aduana.integrity()["valid"] is True
+    client = TestClient(create_app(Settings(data_dir=tmp_path / "api")))
+    r = client.post("/v1/authorize", headers=AGENTE, json={"tool": "fs.read", "args": {"path": "/tmp/z\u0000.env"}})
+    assert r.status_code == 200 and r.json()["decision"] == "deny"
+
+
+@pytest.mark.parametrize("texto", ["1e400", "-1e400", "Infinity", "NaN"])
+def test_18_un_numero_infinito_se_niega_y_no_rompe_el_panel_ni_la_evidencia(tmp_path, texto):
+    """Python lee 1e400 como infinito. Guardado asi, cada lectura posterior de eventos o de evidencia fallaba."""
+    client = TestClient(create_app(Settings(data_dir=tmp_path, admin_token="svc-123")))
+    adm = {"X-Admin-Token": "svc-123"}
+    cuerpo = '{"tool":"payments.approve_credit_line","args":{"cliente":"A","monto_uf":%s}}' % texto
+    r = client.post("/v1/execute", headers={**AGENTE, "Content-Type": "application/json"}, content=cuerpo)
+    assert r.status_code == 200 and r.json()["status"] == "blocked" and "infinito o NaN" in r.json()["motivo"]
+    anidado = '{"tool":"shell.exec","args":{"command":"ls","cwd":[{"x":%s}]}}' % texto
+    assert client.post("/v1/authorize", headers={**AGENTE, "Content-Type": "application/json"}, content=anidado).json()["decision"] == "deny"
+    eventos = client.get("/v1/admin/events?limit=50", headers=adm)
+    assert eventos.status_code == 200 and "_omitido" in eventos.json()[0]["args"]
+    assert client.get("/v1/admin/evidence", headers=adm).status_code == 200
+    assert client.get("/v1/admin/integrity", headers=adm).json()["valid"] is True
