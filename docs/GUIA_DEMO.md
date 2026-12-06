@@ -56,3 +56,6 @@ Sirve para responder "¿y si mi empresa no usa Croma?". Cada perfil trae sus jug
 3. Muestra en el panel: lo permitido y el caché, el bloqueo por inyección, el tope, y la aprobación pendiente (*Revisar y decidir* → código de tu app).
 4. Frase: "Croma era un ejemplo. Aquí es un CRM; con un archivo de configuración conectas el tuyo, y la aduana pone las mismas reglas."
 5. Para conectar un sistema real: `engine/README.md`, sección *Más allá de Croma* (`connectors.yaml` con `mcp_proxy` / `http`).
+
+## Deck del pitch
+`docs/pitch/aduana-pitch.html` (un solo archivo, se abre con doble clic; `F` pantalla completa, `→` avanza etapas). El slide 6 abre el panel real en `http://127.0.0.1:5173` (tecla `L`; otro puerto: `?panel=URL`). Si el panel no está arriba, salta ese slide y usa la demo simulada del slide 5.

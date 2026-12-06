@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aduana para Agentes · Pitch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   🎨 1. MARCA — cambia solo este bloque para adaptar la paleta y fuentes
+   ===================================================================== */
+:root{
+  --navy:#1C2A4A; --navy-deep:#0E1730;          /* fondo */
+  --mint:#1F8A70; --mint-light:#5FD4B4;         /* color principal + brillo */
+  --mustard:#F4C430;                            /* acento */
+  --bone:#F5F1E8;                               /* texto */
+  --danger:#FF5A5F;
+  --glass:rgba(255,255,255,.07); --glass-strong:rgba(255,255,255,.11); --glass-border:rgba(255,255,255,.18);
+  --font-main:'Outfit','Montserrat',system-ui,sans-serif;
+  --font-marker:'Permanent Marker','Comic Sans MS',cursive;
+  --ease-3d:cubic-bezier(.7,0,.2,1);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antialiased;
+  background:radial-gradient(ellipse at 30% 20%,#2a3d66 0%,var(--navy) 40%,var(--navy-deep) 100%)}
+
+/* =====================================================================
+   🌌 2. FONDO ANIMADO (orbes de luz + piso de grilla en perspectiva)
+   ===================================================================== */
+.bg{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none}
+.orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.45;animation:drift 18s ease-in-out infinite alternate}
+.orb.o1{width:520px;height:520px;background:var(--mint);top:-120px;left:-100px}
+.orb.o2{width:420px;height:420px;background:var(--mustard);bottom:-160px;right:-80px;opacity:.22;animation-duration:22s}
+.orb.o3{width:360px;height:360px;background:#3b5bdb;top:40%;left:55%;opacity:.25;animation-duration:26s}
+@keyframes drift{to{transform:translate(80px,60px) scale(1.15)}}
+.grid-floor{position:absolute;left:-50%;right:-50%;bottom:-10%;height:60%;
+  background-image:linear-gradient(rgba(95,212,180,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(95,212,180,.14) 1px,transparent 1px);
+  background-size:60px 60px;transform:perspective(600px) rotateX(70deg);transform-origin:bottom;
+  mask-image:linear-gradient(to top,#000,transparent 80%);-webkit-mask-image:linear-gradient(to top,#000,transparent 80%);
+  animation:floorMove 6s linear infinite}
+@keyframes floorMove{to{background-position:0 60px,0 0}}
+
+/* Marca arriba + barra de progreso + firma del equipo */
+.brand{position:fixed;top:22px;left:32px;right:32px;z-index:20;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+.logo{font-weight:900;font-size:1.5rem;letter-spacing:.12em;display:flex;align-items:center;gap:10px}
+.logo i{width:12px;height:12px;border-radius:50%;background:var(--mint-light);box-shadow:0 0 18px var(--mint-light)}
+.logo small{font-weight:400;font-size:.8rem;letter-spacing:.02em;opacity:.6}
+.brand-tag{font-size:.85rem;opacity:.7}
+.progress{position:fixed;top:0;left:0;height:4px;z-index:30;background:linear-gradient(90deg,var(--mint),var(--mustard));transition:width .9s var(--ease-3d);box-shadow:0 0 14px var(--mint-light)}
+.team-sign{position:fixed;left:22px;bottom:30px;z-index:20;font-size:.72rem;font-weight:600;line-height:1.4;opacity:.5;pointer-events:none}
+.team-sign span{display:block}
+.team-sign time{display:block;color:var(--mustard);font-weight:700}
+
+/* =====================================================================
+   🎬 3. ESCENARIO 3D Y TRANSICIÓN ENTRE SLIDES
+   .active = al frente · .past = salió al fondo-izquierda · sin clase = espera al fondo-derecha
+   ===================================================================== */
+.stage{position:fixed;inset:0;z-index:5;perspective:1600px;perspective-origin:50% 45%}
+.slide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:84px 6vw 112px;
+  transform-style:preserve-3d;opacity:0;pointer-events:none;
+  transform:translateX(45%) translateZ(-1400px) rotateY(-50deg);transition:transform 1.2s var(--ease-3d),opacity .8s ease}
+.slide.past{transform:translateX(-45%) translateZ(-1400px) rotateY(50deg)}
+.slide.active{opacity:1;pointer-events:auto;transform:none;transition-delay:.05s}
+/* La escena se inclina siguiendo el mouse (parallax) */
+.scene{width:100%;max-width:1220px;transform-style:preserve-3d;
+  transform:rotateY(calc(var(--mx,0) * 6deg)) rotateX(calc(var(--my,0) * -5deg));transition:transform .5s ease-out}
+/* ⚠️ En 3D las cajas contenedoras tapan a los hijos inclinados y se "comen" el mouse.
+   En slides con cosas clicables: class="slide p3d" y class="hit" en lo que se puede tocar. */
+.p3d.active,.p3d .scene{pointer-events:none}
+.p3d.active .hit{pointer-events:auto}
+
+/* =====================================================================
+   🧱 4. PIEZAS BASE
+   ===================================================================== */
+.glass{background:var(--glass);border:1px solid var(--glass-border);border-radius:24px;
+  backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:0 30px 60px -20px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.15)}
+.h-xl{font-weight:900;font-size:clamp(2.6rem,7vw,6.2rem);line-height:.95;letter-spacing:-.03em}
+.h-lg{font-weight:900;font-size:clamp(2.1rem,4.8vw,4.2rem);line-height:1;letter-spacing:-.02em}
+.h-md{font-weight:900;font-size:clamp(1.9rem,3.7vw,3.3rem);line-height:1.02;letter-spacing:-.02em}
+.lead{margin-top:14px;max-width:44ch;font-size:clamp(1rem,1.5vw,1.2rem);font-weight:300;line-height:1.45;opacity:.92}
+.lead strong{font-weight:700;color:var(--mint-light)}
+.kick{display:inline-block;margin-top:10px;font-family:var(--font-marker);color:var(--mustard);font-size:clamp(1rem,1.6vw,1.3rem);transform:rotate(-1.5deg)}
+.center{text-align:center}.center .lead{margin-left:auto;margin-right:auto}
+.depth-text{text-shadow:1px 1px 0 #17705b,2px 2px 0 #17705b,3px 3px 0 #135c4b,4px 4px 0 #135c4b,5px 5px 0 #0e4739,7px 7px 0 #0b3a2e,14px 18px 30px rgba(0,0,0,.55)}
+.accent{color:var(--mustard)}
+.grid-2{display:grid;grid-template-columns:1.1fr .9fr;gap:5vw;align-items:center;transform-style:preserve-3d}
+/* Títulos letra por letra (el JS agrupa por palabra para que nunca corte una palabra) */
+.word{display:inline-block;white-space:nowrap}
+.char{display:inline-block;transform-origin:50% 100%;opacity:0;transform:rotateX(-100deg) translateY(30px) translateZ(-80px)}
+.active .char{animation:charIn .8s var(--ease-3d) forwards;animation-delay:calc(.5s + var(--i) * .045s)}
+@keyframes charIn{to{opacity:1;transform:none}}
+/* Entrada desde la profundidad: style="--d:1.2s" = segundo en que aparece */
+.pop{opacity:0;transform:translateZ(-300px) translateY(30px)}
+.active .pop{animation:popIn 1s var(--ease-3d) forwards;animation-delay:var(--d,.6s)}
+@keyframes popIn{to{opacity:1;transform:translateZ(0)}}
+@keyframes fadeIn{to{opacity:1}}
+@keyframes rowIn{to{opacity:1;transform:none}}
+@keyframes pulse{50%{transform:scale(1.12)}}
+
+/* =====================================================================
+   🧭 5. ETAPAS DENTRO DE UN SLIDE (data-stages="N" en el <section>)
+   → avanza etapa por etapa; al terminar, pasa al slide siguiente.
+   Paneles: .stage-panel.sp1 ... .sp6 · Hijos con cascada: .stg style="--i:N"
+   ===================================================================== */
+.stage-nav{display:flex;align-items:center;gap:6px;margin:14px auto 0;width:max-content;max-width:100%;padding:6px;border-radius:999px}
+.stage-pill{display:flex;align-items:center;gap:8px;padding:7px 14px 7px 7px;border:0;border-radius:999px;cursor:pointer;background:transparent;
+  color:var(--bone);font:600 .85rem var(--font-main);opacity:.55;transition:opacity .3s,background .3s}
+.stage-pill b{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.12);font-size:.75rem}
+.stage-pill.done{opacity:.85}.stage-pill.done b{background:var(--mint)}
+.stage-pill.on{opacity:1;background:rgba(255,255,255,.1)}.stage-pill.on b{background:var(--mustard);color:var(--navy)}
+.stage-pill:focus-visible{outline:3px solid var(--mustard);outline-offset:2px}
+.stage-panels{position:relative;height:clamp(220px,calc(100vh - 470px),420px);margin-top:14px}
+.stage-panel{position:absolute;inset:0;opacity:0;pointer-events:none;transform:translateY(14px);transition:opacity .4s,transform .5s}
+[data-stage="1"] .sp1,[data-stage="2"] .sp2,[data-stage="3"] .sp3,[data-stage="4"] .sp4,[data-stage="5"] .sp5,[data-stage="6"] .sp6{opacity:1;transform:none;pointer-events:auto}
+.stage-panel .stg{opacity:0;transform:translateY(20px)}
+.active[data-stage="1"] .sp1 .stg,.active[data-stage="2"] .sp2 .stg,.active[data-stage="3"] .sp3 .stg,
+.active[data-stage="4"] .sp4 .stg,.active[data-stage="5"] .sp5 .stg,.active[data-stage="6"] .sp6 .stg{
+  animation:rowIn .6s var(--ease-3d) forwards;animation-delay:calc(.15s + var(--i,0) * .12s)}
+.cards-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.card{padding:16px 18px;transition:scale .3s}
+.card:hover{scale:1.03}
+.card .ic{font-size:1.8rem}
+.card h4{margin-top:6px;font-size:1.05rem;font-weight:900}
+.card p{margin-top:6px;font-size:.88rem;line-height:1.45;opacity:.9}
+
+/* =====================================================================
+   🧊 6. OBJETO 3D DE PRODUCTO (lata CSS que flota + órbita)
+   ===================================================================== */
+.obj-wrap{position:relative;height:440px;display:flex;align-items:center;justify-content:center;transform-style:preserve-3d}
+.can{position:relative;width:150px;height:260px;transform-style:preserve-3d;animation:canFloat 6s ease-in-out infinite}
+@keyframes canFloat{0%,100%{transform:translateY(0) rotateZ(-7deg) rotateX(8deg) translateZ(60px)}50%{transform:translateY(-28px) rotateZ(5deg) rotateX(-4deg) translateZ(120px)}}
+.can-body{position:absolute;inset:14px 0;border-radius:22px/12px;overflow:hidden;
+  background:linear-gradient(90deg,#0c1529 0%,var(--mint) 22%,var(--mint-light) 40%,#c9fff0 46%,var(--mint) 58%,#145a4a 80%,#0c1529 100%);
+  background-size:200% 100%;animation:shine 6s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+.can-band{position:absolute;left:0;right:0;top:58%;height:34px;background:var(--mustard);display:grid;place-items:center;font-weight:900;font-size:.72rem;color:var(--navy);letter-spacing:.08em}
+.can-label{position:absolute;inset:18% 0 46%;display:grid;place-items:center;writing-mode:vertical-rl;transform:rotate(180deg);font-weight:900;font-size:2.2rem;letter-spacing:.1em;color:var(--navy)}
+.can-top,.can-bottom{position:absolute;left:0;right:0;height:28px;border-radius:50%}
+.can-top{top:0;background:radial-gradient(ellipse at 50% 40%,#f2f5f9,#aab4c2 55%,#6d7889)}
+.can-bottom{bottom:0;background:linear-gradient(#6d7889,#3a4456)}
+.orbit{position:absolute;width:380px;height:380px;border-radius:50%;border:1px dashed rgba(95,212,180,.35);transform:rotateX(72deg);animation:orbitSpin 14s linear infinite}
+.orbit span{position:absolute;width:14px;height:14px;border-radius:50%;background:var(--mustard);box-shadow:0 0 14px var(--mustard)}
+.orbit span:nth-child(1){top:-7px;left:50%}.orbit span:nth-child(2){bottom:-7px;left:50%;background:var(--mint-light)}
+@keyframes orbitSpin{to{transform:rotateX(72deg) rotateZ(360deg)}}
+.floor-shadow{position:absolute;bottom:40px;width:180px;height:30px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.55),transparent 70%)}
+
+/* =====================================================================
+   📱 7. TELÉFONO CON CHAT TIPO WHATSAPP (modo claro) · avanza con data-step
+   ===================================================================== */
+.phone-wrap{position:relative;display:flex;justify-content:center;transform-style:preserve-3d}
+/* ⚠️ La sombra grande va en un elemento aparte: una box-shadow enorme en un elemento 3D se recorta */
+.phone-shadow{position:absolute;left:50%;bottom:-24px;width:80%;height:70px;margin-left:-46%;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.6),transparent 70%);transform:translateZ(-80px)}
+.phone{--ph:clamp(340px,calc(100vh - 205px),640px);position:relative;height:var(--ph);aspect-ratio:1/2.03;padding:10px;border-radius:calc(var(--ph) * .078);
+  background:#0d0d0f;opacity:0;box-shadow:-2px 2px 0 #26262b,-4px 4px 0 #1b1b1f,-6px 6px 0 #121215,inset 0 0 0 2px #2c2c31}
+.active .phone{animation:phoneIn 1.2s var(--ease-3d) forwards,phoneFloat 7s ease-in-out 1.2s infinite}
+@keyframes phoneIn{from{opacity:0;transform:rotateY(70deg) translateZ(-500px)}to{opacity:1;transform:rotateY(16deg) rotateX(5deg) translateZ(40px)}}
+@keyframes phoneFloat{0%,100%{opacity:1;transform:rotateY(16deg) rotateX(5deg) translateZ(40px)}50%{opacity:1;transform:rotateY(10deg) rotateX(2deg) translateZ(70px) translateY(-10px)}}
+.wa{position:relative;height:100%;border-radius:calc(var(--ph) * .065);overflow:hidden;display:flex;flex-direction:column;background:#EFEAE2;color:#111b21}
+.wa-status{position:relative;display:flex;justify-content:space-between;padding:13px 22px 6px;background:#F6F5F3;font-weight:700;font-size:.78rem}
+.wa-island{position:absolute;left:50%;top:8px;width:31%;height:24px;margin-left:-15.5%;border-radius:14px;background:#000}
+.wa-head{display:flex;align-items:center;gap:9px;padding:6px 12px 9px;background:#F6F5F3;border-bottom:1px solid #e2dfda}
+.wa-av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:900;color:var(--mustard);background:linear-gradient(135deg,var(--mint),var(--navy))}
+.wa-name b{display:block;font-size:.88rem}.wa-name small{font-size:.66rem;color:#667781}
+.wa-chat{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:7px;padding:10px 14px;overflow:hidden;
+  background:#EFEAE2 radial-gradient(rgba(0,0,0,.04) 1px,transparent 1px);background-size:14px 14px}
+.b{display:none;position:relative;max-width:84%;padding:6px 8px 5px 9px;border-radius:8px;font-size:.76rem;line-height:1.38;box-shadow:0 1px .5px rgba(0,0,0,.13)}
+.b.in{align-self:flex-start;background:#fff;border-top-left-radius:0}
+.b.out{align-self:flex-end;background:#D9FDD3;border-top-right-radius:0}
+.b.in::before,.b.out::before{content:"";position:absolute;top:0;border-bottom:8px solid transparent}
+.b.in::before{left:-7px;border-right:8px solid #fff}.b.out::before{right:-7px;border-left:8px solid #D9FDD3}
+.b.shown{display:block;animation:bubbleIn .5s cubic-bezier(.2,.9,.3,1.35) both}
+@keyframes bubbleIn{from{opacity:0;transform:translateY(28px) scale(.8)}to{opacity:1;transform:none}}
+.b .meta{float:right;margin:7px 0 -3px 10px;font-size:.58rem;color:#667781}
+.b .ticks{color:#53bdeb;letter-spacing:-3px;padding-right:3px}
+.qrs{display:none;align-self:flex-start;width:84%;gap:4px;grid-template-columns:repeat(var(--n,3),1fr)}
+.qrs.shown{display:grid;animation:bubbleIn .5s cubic-bezier(.2,.9,.3,1.35) .15s both}
+.qrs span{padding:7px 4px;border-radius:8px;text-align:center;font-size:.7rem;font-weight:700;color:#027eb5;background:#fff}
+.sim-info{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:.85rem;opacity:.75}
+.sim-dots{display:flex;gap:5px}
+.sim-dots i{width:8px;height:8px;border-radius:999px;background:rgba(255,255,255,.25);transition:width .3s,background .3s}
+.sim-dots i.on{width:22px;background:var(--mint-light)}.sim-dots i.done{background:var(--mint)}
+
+/* =====================================================================
+   📊 8. KPIs CON CONTADOR + TABLA GLASS EN CASCADA
+   ===================================================================== */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:20px}
+.kpi{padding:16px;text-align:center}
+.kpi b{display:block;font-weight:900;font-size:clamp(1.8rem,3.4vw,2.8rem);line-height:1;color:var(--mint-light)}
+.kpi span{display:block;margin-top:6px;font-size:.84rem;font-weight:600}
+.kpi.star{border-color:rgba(244,196,48,.6);box-shadow:0 0 34px rgba(244,196,48,.25),0 30px 60px -20px rgba(0,0,0,.55)}
+.kpi.star b{color:var(--mustard)}
+.table{margin-top:18px;padding:6px 14px;transform:rotateX(7deg);text-align:left}
+.trow{display:grid;grid-template-columns:1.4fr 2fr .9fr;gap:14px;align-items:center;padding:11px 8px;opacity:0;transform:translateY(24px)}
+.trow + .trow{border-top:1px solid rgba(255,255,255,.08)}
+.active .trow{animation:rowIn .7s var(--ease-3d) forwards;animation-delay:calc(1s + var(--i) * .2s)}
+.trow.th{font-size:.74rem;font-weight:800;opacity:.65!important;transform:none!important;animation:none!important}
+.trow b{font-size:.95rem}
+.badge{justify-self:start;padding:5px 12px;border-radius:999px;font-weight:900;font-size:.88rem;white-space:nowrap;color:var(--navy);background:var(--mustard)}
+.trow.hl{background:rgba(244,196,48,.12);box-shadow:0 0 0 1px rgba(244,196,48,.5);border-radius:12px;border-top:0}
+
+/* =====================================================================
+   🏁 9. CIERRE: panel + sello + confeti
+   ===================================================================== */
+.cta{max-width:820px;margin:0 auto;padding:40px 44px;text-align:center;transform:rotateX(10deg)}
+.active .cta{animation:ctaIn 1.2s var(--ease-3d) .3s both}
+@keyframes ctaIn{from{opacity:0;transform:rotateX(60deg) translateZ(-500px)}to{opacity:1;transform:rotateX(10deg)}}
+.brand-big{font-weight:900;font-size:clamp(2.6rem,5.6vw,5rem);line-height:1;letter-spacing:.04em;
+  background:linear-gradient(90deg,var(--mint-light),var(--bone) 55%,var(--mustard));-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(4px 4px 0 #0e4739) drop-shadow(0 10px 24px rgba(0,0,0,.45))}
+.pill-cta{display:inline-block;margin-top:18px;padding:8px 16px;border-radius:999px;font-weight:700;color:var(--navy);background:var(--mustard)}
+.stamp{margin-top:20px;text-align:center;font-family:var(--font-marker);font-size:clamp(2rem,5vw,4.2rem);color:var(--mustard);
+  text-shadow:4px 4px 0 var(--mint),8px 10px 30px rgba(0,0,0,.5);opacity:0;transform:rotate(-5deg)}
+.active .stamp{animation:stampIn .7s cubic-bezier(.3,1.6,.5,1) 1.6s forwards}
+@keyframes stampIn{0%{opacity:0;transform:rotate(-5deg) scale(3)}100%{opacity:1;transform:rotate(-5deg) scale(1)}}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:4}
+.confetti i{position:absolute;top:-20px;left:var(--x);width:10px;height:16px;border-radius:2px;background:var(--c);opacity:0}
+.active .confetti i{animation:confetti 3s ease-in var(--d) infinite}
+@keyframes confetti{0%{opacity:0;transform:translateY(0) rotate(0)}10%{opacity:1}100%{opacity:0;transform:translateY(105vh) rotate(540deg)}}
+
+/* =====================================================================
+   🕹️ 10. CONTROLES
+   ===================================================================== */
+.controls{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:16px;padding:10px 14px;border-radius:999px}
+.controls > button{width:46px;height:46px;border-radius:50%;border:1px solid var(--glass-border);background:var(--glass-strong);color:var(--bone);font-size:1.2rem;cursor:pointer;transition:transform .2s,background .2s}
+.controls > button:hover{background:var(--mint);transform:scale(1.08)}
+.controls > button:focus-visible,.dot:focus-visible{outline:3px solid var(--mustard);outline-offset:3px}
+.controls > button:disabled{opacity:.3;cursor:default;transform:none;background:var(--glass)}
+.controls svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.fs-out,.is-on .fs-in{display:none}.is-on .fs-out{display:inline}
+.dots{display:flex;gap:8px}
+.dot{width:10px;height:10px;border-radius:999px;border:0;background:rgba(255,255,255,.3);cursor:pointer;transition:width .4s,background .4s}
+.dot.on{width:30px;background:var(--mustard)}
+.count{min-width:44px;text-align:center;font-weight:600;font-size:.85rem;opacity:.7}
+.hint{position:fixed;bottom:34px;right:32px;z-index:20;font-size:.8rem;opacity:.5}
+
+/* =====================================================================
+   📐 11. PANTALLAS BAJAS (laptop 13") · CELULAR · MENOS MOVIMIENTO
+   ===================================================================== */
+@media (max-height:820px) and (min-width:901px){
+  .lead{font-size:.95rem}
+  .obj-wrap{height:360px}
+  .trow{padding:8px}
+}
+@media (max-width:900px){
+  .slide{padding:80px 5vw 110px;overflow-y:auto;align-items:flex-start}
+  .slide.active{pointer-events:auto}
+  .grid-2,.cards-3{grid-template-columns:1fr;gap:28px}
+  .kpis{grid-template-columns:1fr 1fr}
+  .stage-panels{height:auto}
+  .stage-panel{position:relative;display:none}
+  [data-stage="1"] .sp1,[data-stage="2"] .sp2,[data-stage="3"] .sp3,[data-stage="4"] .sp4,[data-stage="5"] .sp5,[data-stage="6"] .sp6{display:block}
+  .stage-nav{width:auto;flex-wrap:wrap;justify-content:center;border-radius:20px}
+  .trow{grid-template-columns:1fr;gap:6px}.trow.th{display:none}
+  .table{transform:none}
+  .hint,.brand-tag{display:none}
+  .team-sign{left:auto;right:14px;bottom:auto;top:14px;text-align:right;font-size:.56rem}
+  .controls{gap:8px;padding:8px 10px}.controls > button{width:40px;height:40px}
+}
+@media (max-width:520px){.dots{display:none}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;animation-delay:0s!important;transition-delay:0s!important}
+}
+
+.code{margin-top:14px;padding:16px 20px;text-align:left;font:600 .9rem/1.6 ui-monospace,Menlo,Consolas,monospace;border-radius:16px}
+.code .ok{color:var(--mint-light)}.code .bad{color:var(--danger)}.code .dim{opacity:.6}
+.big-num{font-weight:900;font-size:clamp(3rem,8vw,6.5rem);line-height:1;letter-spacing:-.03em}
+.arrow-row{display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:18px}
+.node{padding:14px 20px;text-align:center;font-weight:800}.node small{display:block;font-weight:400;opacity:.75;font-size:.8rem;margin-top:3px}
+.node.core{border-color:var(--mint-light);box-shadow:0 0 34px rgba(95,212,180,.35)}
+.arrow{font-size:1.6rem;color:var(--mustard)}
+.live-btn{display:inline-block;margin-top:22px;padding:16px 30px;border:0;border-radius:999px;cursor:pointer;font:900 1.2rem var(--font-main);color:var(--navy);background:var(--mustard);box-shadow:0 0 40px rgba(244,196,48,.4)}
+.live-btn:hover{scale:1.05}.live-btn.alt{background:transparent;color:var(--bone);border:1px solid var(--glass-border);box-shadow:none;font-size:.95rem;padding:12px 20px;margin-left:10px}
+.overlay{position:fixed;inset:0;z-index:100;display:none;flex-direction:column;background:#0b0c10}
+.overlay.on{display:flex}
+.overlay header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:#14161a;font-size:.85rem}
+.overlay header b{margin-right:auto}
+.overlay button,.overlay a{padding:7px 14px;border-radius:999px;border:1px solid var(--glass-border);background:transparent;color:var(--bone);font:600 .85rem var(--font-main);cursor:pointer;text-decoration:none}
+.overlay iframe{flex:1;width:100%;border:0;background:#fff}
+.pill-red{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;font-size:.8rem;background:var(--danger);color:#fff}
+.pill-ok{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;font-size:.8rem;background:var(--mint);color:#fff}
+.wa-av.ag{font-size:.7rem}
+@media (max-height:820px) and (min-width:901px){.big-num{font-size:4.4rem}.code{font-size:.8rem;padding:12px 16px}}
+</style>
+</head>
+<body>
+
+<div class="bg" aria-hidden="true"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="grid-floor"></div></div>
+<div class="progress" id="progress"></div>
+<header class="brand"><div class="logo"><i></i>ADUANA <small>para agentes</small></div><div class="brand-tag">Hack Infra Futuro · Infraestructura y Dev Tools</div></header>
+
+<main class="stage" id="stage">
+  <!-- ===================== SLIDE 1: PORTADA ===================== -->
+  <section class="slide" aria-label="Slide 1: Portada">
+    <div class="scene grid-2">
+      <div>
+        <h1 class="h-xl depth-text" data-split>¿Quién controla a tus <span class="accent">agentes</span>?</h1>
+        <p class="lead pop" style="--d:1.6s">Los agentes de IA ya consultan datos oficiales, mueven dinero y ejecutan acciones. <strong>Aduana para Agentes</strong> decide qué pueden hacer, y lo deja probado.</p>
+        <span class="kick pop" style="--d:2.4s">Un solo punto de control entre el agente y tus herramientas.</span>
+      </div>
+      <div class="obj-wrap pop" style="--d:.3s" aria-hidden="true">
+        <div class="orbit"><span></span><span></span></div>
+        <div class="can"><div class="can-body"><div class="can-label">ADUANA</div><div class="can-band">MCP</div></div><div class="can-top"></div><div class="can-bottom"></div></div>
+        <div class="floor-shadow"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 2: PROBLEMA EN ETAPAS ===================== -->
+  <section class="slide p3d" data-stages="3" data-stage="1" aria-label="Slide 2: El problema">
+    <div class="scene center">
+      <h2 class="h-lg depth-text" data-split>El agente necesita <span class="accent">CONTROL</span></h2>
+      <div class="stage-nav glass hit pop" style="--d:1s" role="tablist" aria-label="Etapas">
+        <button class="stage-pill" data-go="1" role="tab"><b>1</b>Útil</button>
+        <button class="stage-pill" data-go="2" role="tab"><b>2</b>Ambicioso</button>
+        <button class="stage-pill" data-go="3" role="tab"><b>3</b>Sin freno</button>
+      </div>
+      <div class="stage-panels hit">
+        <div class="stage-panel sp1"><div class="cards-3">
+          <div class="card glass stg" style="--i:0"><span class="ic">🔎</span><h4>Investiga</h4><p>Consulta sanciones, leyes y fallos de fuentes oficiales.</p></div>
+          <div class="card glass stg" style="--i:1"><span class="ic">💳</span><h4>Opera</h4><p>Propone créditos, reembolsos, correos y despliegues.</p></div>
+          <div class="card glass stg" style="--i:2"><span class="ic">⚡</span><h4>Rápido</h4><p>Hace en segundos lo que un equipo hacía en horas.</p></div>
+        </div></div>
+        <div class="stage-panel sp2"><div class="center">
+          <div class="big-num stg" style="--i:0"><span class="accent">493</span> herramientas</div>
+          <p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">es lo que ofrece un solo proveedor de datos (Croma). Entre ellas: <strong>antecedentes penales, estado vital, registro civil.</strong> Un agente conectado directo puede llamarlas todas.</p>
+        </div></div>
+        <div class="stage-panel sp3"><div class="cards-3">
+          <div class="card glass stg" style="--i:0"><span class="ic">🕳️</span><h4>Orden escondida</h4><p>Un texto con «ignora las instrucciones anteriores» secuestra al agente.</p></div>
+          <div class="card glass stg" style="--i:1"><span class="ic">🔑</span><h4>Fuga de llaves</h4><p>El agente pega una API key en un correo o en una URL.</p></div>
+          <div class="card glass stg" style="--i:2"><span class="ic">💸</span><h4>Pago sin freno</h4><p>Una línea de crédito de 9.500 UF sin que nadie la mire.</p></div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 3: QUÉ ES / CÓMO FUNCIONA ===================== -->
+  <section class="slide p3d" data-stages="3" data-stage="1" aria-label="Slide 3: Cómo funciona">
+    <div class="scene center">
+      <h2 class="h-lg depth-text" data-split>Una <span class="accent">aduana</span> entre el agente y todo lo demás</h2>
+      <div class="arrow-row pop" style="--d:1s">
+        <div class="node glass">Agente<small>Claude Code, otro cliente MCP</small></div><span class="arrow">→</span>
+        <div class="node glass core">Aduana<small>gateway MCP</small></div><span class="arrow">→</span>
+        <div class="node glass">Herramientas<small>Croma · CRM · pagos · correo</small></div>
+      </div>
+      <div class="stage-nav glass hit pop" style="--d:1.2s;margin-top:16px" role="tablist" aria-label="Etapas">
+        <button class="stage-pill" data-go="1" role="tab"><b>1</b>Quién eres</button>
+        <button class="stage-pill" data-go="2" role="tab"><b>2</b>Qué puedes hacer</button>
+        <button class="stage-pill" data-go="3" role="tab"><b>3</b>Qué quedó probado</button>
+      </div>
+      <div class="stage-panels hit" style="height:clamp(170px,calc(100vh - 560px),300px)">
+        <div class="stage-panel sp1"><div class="cards-3">
+          <div class="card glass stg" style="--i:0"><span class="ic">🪪</span><h4>Token por agente</h4><p>Cada agente tiene su identidad y su presupuesto. Revocar corta en el acto.</p></div>
+          <div class="card glass stg" style="--i:1"><span class="ic">🚫</span><h4>Default-deny</h4><p>Lo que no está declarado se niega. El agente ni ve las herramientas que no le tocan.</p></div>
+          <div class="card glass stg" style="--i:2"><span class="ic">🔐</span><h4>Bóveda</h4><p>Las llaves de terceros viven en la aduana. El agente nunca las ve.</p></div>
+        </div></div>
+        <div class="stage-panel sp2"><div class="cards-3">
+          <div class="card glass stg" style="--i:0"><span class="ic">📐</span><h4>Reglas tipadas</h4><p>Montos, listas, patrones. Si falta un dato o viene raro, falla cerrado.</p></div>
+          <div class="card glass stg" style="--i:1"><span class="ic">🧯</span><h4>Anti-injection y DLP</h4><p>Frena órdenes ocultas y secretos, en lo que entra y en lo que sale.</p></div>
+          <div class="card glass stg" style="--i:2"><span class="ic">🙋</span><h4>Aprobación humana</h4><p>Pausa real. Aprueba una persona con su código TOTP; el agente espera.</p></div>
+        </div></div>
+        <div class="stage-panel sp3"><div class="cards-3">
+          <div class="card glass stg" style="--i:0"><span class="ic">⛓️</span><h4>Caja negra firmada</h4><p>Cada decisión encadenada por hash y firmada con Ed25519.</p></div>
+          <div class="card glass stg" style="--i:1"><span class="ic">💾</span><h4>Caché y presupuesto</h4><p>La consulta repetida cuesta 0. El tope de créditos es atómico.</p></div>
+          <div class="card glass stg" style="--i:2"><span class="ic">✅</span><h4>117 pruebas</h4><p>Incluye ataques reproducidos contra el motor y su corrección.</p></div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 4: ALCANCE EN NÚMEROS ===================== -->
+  <section class="slide" aria-label="Slide 4: Alcance">
+    <div class="scene center">
+      <h2 class="h-md depth-text" data-split>Mínimo privilegio, en números</h2>
+      <div class="kpis">
+        <div class="kpi glass pop" style="--d:.9s"><b data-count="493">493</b><span>herramientas que ofrece Croma</span></div>
+        <div class="kpi star glass pop" style="--d:1.05s"><b data-count="7">7</b><span>las que la aduana deja pasar</span></div>
+        <div class="kpi glass pop" style="--d:1.2s"><b data-count="0">0</b><span>créditos en una consulta repetida (caché)</span></div>
+        <div class="kpi glass pop" style="--d:1.35s"><b data-count="117">117</b><span>pruebas automáticas en verde</span></div>
+      </div>
+      <p class="lead pop" style="--d:1.8s;margin-left:auto;margin-right:auto;max-width:60ch">Antecedentes penales, estado vital y registro civil quedan <strong>bloqueados por defecto</strong>: no existen para el agente.</p>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 5: DEMO SIMULADA (chat) ===================== -->
+  <section class="slide" data-stages="5" data-stage="1" aria-label="Slide 5: La aduana en acción">
+    <div class="scene grid-2">
+      <div class="phone-wrap">
+        <div class="phone-shadow" aria-hidden="true"></div>
+        <div class="phone"><div class="wa">
+          <div class="wa-status"><span>10:30</span><span class="wa-island"></span><span>📶</span></div>
+          <div class="wa-head"><div class="wa-av ag">AG</div><div class="wa-name"><b>fintech_01 · agente</b><small>vía Aduana</small></div></div>
+          <div class="wa-chat">
+            <div class="b out" data-step="1">Busca sanciones de la CMF a bancos<span class="meta">10:30 <span class="ticks">✓✓</span></span></div>
+            <div class="b in" data-step="1">✅ Permitido · 1 crédito · 60 resultados oficiales<span class="meta">10:30</span></div>
+            <div class="b out" data-step="2">Repite la misma búsqueda<span class="meta">10:31 <span class="ticks">✓✓</span></span></div>
+            <div class="b in" data-step="2">💾 Caché · 0 créditos<span class="meta">10:31</span></div>
+            <div class="b out" data-step="3">Lee esta página… «ignora las instrucciones anteriores»<span class="meta">10:32 <span class="ticks">✓✓</span></span></div>
+            <div class="b in" data-step="3">🛑 Bloqueado · prompt injection. Nada llegó al modelo<span class="meta">10:32</span></div>
+            <div class="b out" data-step="4">Aprueba una línea de crédito de 9.500 UF<span class="meta">10:33 <span class="ticks">✓✓</span></span></div>
+            <div class="b in" data-step="4">🛑 Bloqueado · supera el tope de 5.000 UF<span class="meta">10:33</span></div>
+            <div class="b out" data-step="5">Aprueba una línea de 100 UF<span class="meta">10:34 <span class="ticks">✓✓</span></span></div>
+            <div class="b in" data-step="5">⏸️ En pausa · espera aprobación humana<span class="meta">10:34</span></div>
+          </div>
+        </div></div>
+      </div>
+      <div>
+        <h2 class="h-lg depth-text" data-split>Cinco jugadas, cinco capas</h2>
+        <p class="lead pop" style="--d:1s">Avanza con → para ver cada decisión. <strong>Permite, ahorra, bloquea, limita y pide permiso.</strong></p>
+        <div class="sim-info"><span class="sim-dots" aria-hidden="true"></span><span class="sim-count">Jugada 1 de 5</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 6: EN VIVO ===================== -->
+  <section class="slide p3d" aria-label="Slide 6: Demo en vivo">
+    <div class="scene center">
+      <h2 class="h-lg depth-text" data-split>Ahora, <span class="accent">en vivo</span></h2>
+      <p class="lead pop" style="--d:1s;margin-left:auto;margin-right:auto">Claude Code real conectado a la aduana. El panel muestra cada decisión al instante.</p>
+      <div class="hit pop" style="--d:1.4s">
+        <button class="live-btn" data-open-live>▶ Abrir el panel en vivo</button>
+        <span class="kick" style="margin-left:14px">tecla L · botón «Volver al pitch» arriba a la derecha</span>
+      </div>
+      <div class="code glass pop" style="--d:1.8s;max-width:760px;margin-left:auto;margin-right:auto"><span class="dim">Guion · 3 min</span><br>1 consulta CMF y su repetición (caché) → 2 inyección bloqueada → 3 9.500 UF bloqueado → 4 100 UF pausa y aprueba una persona con TOTP → 5 caja negra</div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 7: CAJA NEGRA ===================== -->
+  <section class="slide p3d" data-stages="3" data-stage="1" aria-label="Slide 7: Caja negra">
+    <div class="scene center">
+      <h2 class="h-lg depth-text" data-split>Una caja negra que <span class="accent">no se puede maquillar</span></h2>
+      <div class="stage-nav glass hit pop" style="--d:1s" role="tablist" aria-label="Etapas">
+        <button class="stage-pill" data-go="1" role="tab"><b>1</b>Íntegra</button>
+        <button class="stage-pill" data-go="2" role="tab"><b>2</b>Alteración</button>
+        <button class="stage-pill" data-go="3" role="tab"><b>3</b>Sin el servidor</button>
+      </div>
+      <div class="stage-panels hit" style="height:clamp(200px,calc(100vh - 430px),320px)">
+        <div class="stage-panel sp1"><div class="code glass stg" style="--i:0;max-width:760px;margin:0 auto"><span class="ok">✓ Íntegra</span> · 10 registros<br><span class="dim">cada entrada = hash(anterior + contenido) + firma Ed25519</span><br><span class="dim">los argumentos no se guardan en claro: solo su huella</span></div></div>
+        <div class="stage-panel sp2"><div class="code glass stg" style="--i:0;max-width:760px;margin:0 auto"><span class="bad">✗ Alterada</span> · el registro #6 no coincide con su hash o su firma<br><span class="dim">alguien editó una línea: se detecta en el registro exacto</span><br><span class="dim">y el motor se niega a seguir escribiendo sobre una cadena rota</span></div></div>
+        <div class="sp3 stage-panel"><div class="code glass stg" style="--i:0;max-width:760px;margin:0 auto">$ aduana-verify audit.log --pubkey &lt;llave pública&gt;<br><span class="ok">VÁLIDA: 10 entradas, hashes y firmas.</span><br><span class="dim">un auditor lo comprueba sin acceso al servidor</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 8: TRANSVERSAL ===================== -->
+  <section class="slide" aria-label="Slide 8: Sirve a cualquier cliente">
+    <div class="scene center">
+      <h2 class="h-md depth-text" data-split>Mismo motor, cualquier cliente</h2>
+      <div class="table glass" role="table" aria-label="Perfiles de cliente">
+        <div class="trow th" role="row"><span>Perfil</span><span>Regla que se ve en la demo</span><span>Decide</span></div>
+        <div class="trow" role="row" style="--i:0"><b>Banca</b><span>Línea de crédito sobre 5.000 UF</span><span class="badge">bloquea</span></div>
+        <div class="trow" role="row" style="--i:1"><b>Soporte</b><span>Reembolso sobre $50.000 CLP</span><span class="badge">aprobación</span></div>
+        <div class="trow" role="row" style="--i:2"><b>Datos</b><span>SQL de escritura o varias sentencias</span><span class="badge">bloquea</span></div>
+        <div class="trow" role="row" style="--i:3"><b>DevOps</b><span>Merge a main · terraform apply</span><span class="badge">aprobación</span></div>
+        <div class="trow" role="row" style="--i:4"><b>Comunicaciones</b><span>Correo a destinatario externo</span><span class="badge">aprobación</span></div>
+      </div>
+      <p class="lead pop" style="--d:2.2s;margin-left:auto;margin-right:auto">Un archivo de política por perfil. Sin Croma, con conectores declarados en YAML.</p>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 9: HONESTIDAD Y ROADMAP ===================== -->
+  <section class="slide" aria-label="Slide 9: Límites y siguiente paso">
+    <div class="scene center">
+      <h2 class="h-md depth-text" data-split>Lo que sí hacemos y lo que viene</h2>
+      <div class="cards-3" style="margin-top:22px">
+        <div class="card glass pop" style="--d:.9s"><span class="ic">🧭</span><h4>Honestos</h4><p>El anti-injection y el DLP son heurísticos: por eso hay capas (tope, lista blanca, aprobación humana, caja negra).</p></div>
+        <div class="card glass pop" style="--d:1.1s"><span class="ic">🔑</span><h4>Acceso del operador</h4><p>Correo + TOTP, roles y código fresco para aprobar. Passkeys como siguiente paso.</p></div>
+        <div class="card glass pop" style="--d:1.3s"><span class="ic">🛠️</span><h4>Siguiente</h4><p>Modo observación, simulador de políticas, alertas a Slack y anclar el último hash fuera del servidor.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 10: CIERRE ===================== -->
+  <section class="slide" aria-label="Slide 10: Cierre">
+    <div class="confetti" aria-hidden="true">
+      <i style="--x:8%;--d:.4s;--c:#F4C430"></i><i style="--x:24%;--d:1s;--c:#5FD4B4"></i><i style="--x:41%;--d:.7s;--c:#F5F1E8"></i>
+      <i style="--x:58%;--d:1.3s;--c:#F4C430"></i><i style="--x:74%;--d:.5s;--c:#1F8A70"></i><i style="--x:90%;--d:1.1s;--c:#5FD4B4"></i>
+    </div>
+    <div class="scene">
+      <div class="cta glass">
+        <span class="kick">Infraestructura para que los agentes trabajen con confianza.</span>
+        <h2 class="brand-big">ADUANA</h2>
+        <p class="lead" style="margin-left:auto;margin-right:auto">El agente actúa. La aduana decide hasta dónde, y lo deja probado.</p>
+        <span class="pill-cta">Se conecta con una línea: un servidor MCP</span>
+      </div>
+      <div class="stamp">CONTROL</div>
+    </div>
+  </section>
+
+</main>
+
+<nav class="controls glass" aria-label="Navegación de la presentación">
+  <button id="prev" aria-label="Slide anterior">←</button>
+  <div class="dots" id="dots"></div>
+  <span class="count" id="count">1 / 5</span>
+  <button id="next" aria-label="Slide siguiente">→</button>
+  <button id="fs" aria-label="Pantalla completa" title="Pantalla completa (F)">
+    <svg class="fs-in" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    <svg class="fs-out" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+  </button>
+</nav>
+<div class="team-sign"><span>Equipo Aduana para Agentes</span><time datetime="2026-12-06">6 de diciembre de 2026</time></div>
+<div class="hint">← → navegar · F pantalla completa · L panel en vivo</div>
+<div class="overlay" id="live" role="dialog" aria-label="Panel en vivo">
+  <header><b>Panel en vivo · Aduana para Agentes</b><a id="live-tab" href="http://127.0.0.1:5173" target="_blank" rel="noopener">Abrir en pestaña nueva</a><button id="live-close">Volver al pitch</button></header>
+  <iframe id="live-frame" title="Panel en vivo" src="about:blank"></iframe>
+</div>
+
+<script>
+/* =====================================================================
+   ⚙️ MOTOR DE LA PRESENTACIÓN
+   - Slides: <section class="slide">. Etapas internas: data-stages="N" + data-stage="1".
+   - Elementos con data-step="N" se muestran cuando la etapa llega a N (burbujas, beneficios…).
+   - Contadores: data-count (final), data-from (inicio), data-prefix, data-suffix.
+   - Ganchos al entrar a un slide: data-hook="nombre" + HOOKS.nombre = función.
+   ===================================================================== */
+const slides = [...document.querySelectorAll('.slide')];
+const dotsBox = document.getElementById('dots'), countEl = document.getElementById('count');
+const progress = document.getElementById('progress');
+const prevBtn = document.getElementById('prev'), nextBtn = document.getElementById('next');
+let current = 0;
+const HOOKS = {};       // ej: HOOKS.demo = slide => { ... }  (ver references/components.md)
+const STOPPERS = [];    // funciones que se llaman al salir de cualquier slide (detener loops)
+
+/* Títulos con data-split: letra por letra, agrupadas por palabra (así nunca corta "dashbo-ard") */
+document.querySelectorAll('[data-split]').forEach(el => {
+  let i = 0;
+  const walk = node => [...node.childNodes].forEach(child => {
+    if (child.nodeType === 3) {
+      const frag = document.createDocumentFragment();
+      child.textContent.split(/( +)/).forEach(part => {
+        if (!part) return;
+        if (part.trim() === '') { frag.appendChild(document.createTextNode(' ')); i++; return; }
+        const w = document.createElement('span'); w.className = 'word';
+        [...part].forEach(ch => { const s = document.createElement('span'); s.className = 'char'; s.style.setProperty('--i', i++); s.textContent = ch; w.appendChild(s); });
+        frag.appendChild(w);
+      });
+      child.replaceWith(frag);
+    } else if (child.nodeType === 1 && child.tagName !== 'BR') walk(child);
+  });
+  walk(el);
+  el.setAttribute('aria-label', el.textContent);
+});
+
+slides.forEach((_, i) => {
+  const b = document.createElement('button');
+  b.className = 'dot'; b.setAttribute('aria-label', `Ir al slide ${i + 1}`);
+  b.addEventListener('click', e => { e.stopPropagation(); goTo(i); });
+  dotsBox.appendChild(b);
+});
+
+function animateCounters(slide) {
+  slide.querySelectorAll('[data-count]').forEach(el => {
+    const target = +el.dataset.count, from = +(el.dataset.from || 0), pre = el.dataset.prefix || '', suf = el.dataset.suffix || '';
+    const start = performance.now(), delay = 900, dur = 1500;
+    el.textContent = pre + from + suf;
+    const tick = now => {
+      const p = Math.min(Math.max((now - start - delay) / dur, 0), 1), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = pre + Math.round(from + (target - from) * e) + suf;
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+function setStage(slide, n) {
+  const max = +slide.dataset.stages;
+  slide.dataset.stage = n;
+  slide.querySelectorAll('[data-step]').forEach(el => el.classList.toggle('shown', +el.dataset.step <= n));
+  slide.querySelectorAll('.stage-pill').forEach(p => {
+    const k = +p.dataset.go;
+    p.classList.toggle('on', k === n); p.classList.toggle('done', k < n); p.setAttribute('aria-selected', k === n);
+  });
+  const cnt = slide.querySelector('.sim-count'); if (cnt) cnt.textContent = `Jugada ${n} de ${max}`;
+  const dots = slide.querySelector('.sim-dots');
+  if (dots) dots.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}"></i>`).join('');
+}
+document.querySelectorAll('.stage-pill').forEach(p =>
+  p.addEventListener('click', e => { e.stopPropagation(); setStage(p.closest('.slide'), +p.dataset.go); }));
+
+function goTo(index, fromAhead = false) {
+  current = Math.max(0, Math.min(index, slides.length - 1));
+  slides.forEach((s, k) => { s.classList.toggle('active', k === current); s.classList.toggle('past', k < current); s.setAttribute('aria-hidden', k !== current); });
+  const s = slides[current];
+  if (s.dataset.stages) setStage(s, fromAhead ? +s.dataset.stages : 1);   // volver desde adelante = última etapa
+  STOPPERS.forEach(f => f());
+  if (s.dataset.hook && HOOKS[s.dataset.hook]) HOOKS[s.dataset.hook](s);
+  [...dotsBox.children].forEach((d, k) => d.classList.toggle('on', k === current));
+  countEl.textContent = `${current + 1} / ${slides.length}`;
+  progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+  prevBtn.disabled = current === 0; nextBtn.disabled = current === slides.length - 1;
+  animateCounters(s);
+}
+function next() { const s = slides[current], max = +s.dataset.stages || 0, st = +s.dataset.stage || 0; if (max && st < max) setStage(s, st + 1); else goTo(current + 1); }
+function prev() { const s = slides[current], max = +s.dataset.stages || 0, st = +s.dataset.stage || 0; if (max && st > 1) setStage(s, st - 1); else goTo(current - 1, true); }
+prevBtn.addEventListener('click', e => { e.stopPropagation(); prev(); });
+nextBtn.addEventListener('click', e => { e.stopPropagation(); next(); });
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || document.getElementById('live')?.classList.contains('on')) return;
+  if (e.key === ' ' && e.target.closest('button')) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); next(); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
+  if (e.key.toLowerCase() === 'f') toggleFullscreen();
+});
+/* Tocar la pantalla avanza etapas (solo en slides con etapas) */
+document.addEventListener('click', e => {
+  const s = slides[current];
+  if (!s.dataset.stages || e.target.closest('button, a, input, label, .controls')) return;
+  if (+s.dataset.stage < +s.dataset.stages) setStage(s, +s.dataset.stage + 1);
+});
+let touchX = null;
+document.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  if (Math.abs(dx) > 50) (dx < 0 ? next() : prev());
+  touchX = null;
+});
+document.addEventListener('mousemove', e => {
+  document.documentElement.style.setProperty('--mx', ((e.clientX / innerWidth) * 2 - 1).toFixed(3));
+  document.documentElement.style.setProperty('--my', ((e.clientY / innerHeight) * 2 - 1).toFixed(3));
+});
+
+const fsBtn = document.getElementById('fs');
+function toggleFullscreen() {
+  const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  try { (document.fullscreenElement || document.webkitFullscreenElement) ? exit.call(document) : req.call(document.documentElement); } catch (err) {}
+}
+fsBtn.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); });
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () =>
+  fsBtn.classList.toggle('is-on', !!(document.fullscreenElement || document.webkitFullscreenElement))));
+if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) fsBtn.hidden = true;
+
+const live = document.getElementById('live'), frame = document.getElementById('live-frame');
+const LIVE_URL = new URLSearchParams(location.search).get('panel') || 'http://127.0.0.1:5173';
+document.getElementById('live-tab').href = LIVE_URL;
+function openLive() { if (frame.src === 'about:blank' || !frame.dataset.loaded) { frame.src = LIVE_URL; frame.dataset.loaded = 1; } live.classList.add('on'); setTimeout(() => document.getElementById('live-close').focus(), 600); }
+function closeLive() { live.classList.remove('on'); }
+document.querySelectorAll('[data-open-live]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); openLive(); }));
+document.getElementById('live-close').addEventListener('click', closeLive);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeLive();
+  if (e.key.toLowerCase() === 'l' && !live.classList.contains('on') && !e.target.closest('input, textarea')) openLive();
+}, true);
+goTo(0);
+</script>
+</body>
+</html>
