@@ -96,6 +96,30 @@ Cada persona entra con su correo; la primera vez abre el enlace de alta, escanea
 - Retira del entorno del agente las llaves directas de esas herramientas: ahora viven solo en la aduana.
 **Listo cuando:** el agente real hace una consulta permitida (aparece en el panel) y un intento fuera de política (aparece bloqueado).
 
+### Capa 2: hook para Claude Code
+El gateway MCP gobierna las herramientas que el agente pide **a la aduana**. Las herramientas propias de Claude Code (`Bash`, `Write`, `Edit`, `WebFetch`) corren en la máquina del agente y no pasan por ahí. El hook las lleva a la misma policy, el mismo motor y la misma caja negra: antes de cada una, Claude Code le pregunta a la aduana (`POST /v1/authorize`) y la aduana responde permitir, negar o esperar a una persona. La aduana **autoriza, no ejecuta**: en la cadena queda `authorized_external`.
+
+Instalación en 3 pasos:
+1. **Reglas.** Declara `shell.exec`, `fs.write` y `web.fetch` en `actions` de `policy.yaml` y dale al agente sus reglas `allow`. `policies/policy.yaml` y el perfil `devops` traen un juego completo para copiar: niega borrado recursivo, envío de datos con `curl`/`wget`, lectura de secretos y cualquier intento de tocar el hook; pide aprobación para `git push`, despliegues e instalación de paquetes; `web.fetch` solo a una lista de dominios.
+2. **Hook.** Copia `engine/hooks/settings.example.json` a `.claude/settings.json` del proyecto (o a la configuración administrada de tu organización, que el usuario no puede editar) y ajusta la ruta del script. Requiere `python3`; el script no tiene dependencias.
+3. **Identidad.** En el entorno donde corre Claude Code define `ADUANA_URL` (por defecto `http://127.0.0.1:8000`) y `ADUANA_AGENT_TOKEN` (el mismo token del agente que usa para MCP).
+
+| Herramienta de Claude Code | Acción en la policy | Qué se evalúa |
+| --- | --- | --- |
+| `Bash` | `shell.exec` | `command` (y `cwd`) |
+| `Write`, `Edit`, `MultiEdit` | `fs.write` | `path`, absoluta y sin symlinks |
+| `WebFetch` | `web.fetch` | `url` |
+| `mcp__*` | no se consulta | ya las gobierna el gateway MCP |
+| El resto (`Read`, `Grep`, `Agent`...) | no se consulta | sigue el flujo de permisos de Claude Code; con `ADUANA_HOOK_OTHER_TOOLS=deny` se niegan |
+
+Comportamiento que conviene conocer:
+- **Falla cerrado.** Si la aduana no responde, tarda de más, contesta algo irreconocible o falta el token, la acción se niega con "Aduana no disponible: acción bloqueada". `"onFailure": "block"` en el ejemplo hace lo mismo si el propio script se cae o vence (Claude Code 2.1.295 o posterior; en versiones anteriores un hook caído deja pasar).
+- **Aprobaciones.** Un `git push` queda en la cola normal del panel y Claude Code espera hasta `ADUANA_HOOK_APPROVAL_TIMEOUT` (90 s). Si nadie decide, se niega y la solicitud se cierra: no se puede aprobar después. Los tres tiempos deben ir en orden: espera del servidor (90) < `ADUANA_HOOK_HTTP_TIMEOUT` del script (100) < `timeout` del hook en `settings.json` (120).
+- **Cuando la aduana permite**, el hook responde `allow` y Claude Code ejecuta **sin pedir confirmación al usuario**. Si prefieres conservar esa confirmación, define `ADUANA_HOOK_ON_ALLOW=passthrough`: la aduana solo niega y lo permitido sigue el flujo normal de Claude Code.
+- **Al agente se le dice qué regla lo frenó, no el patrón.** El detalle queda en el panel y en la cadena.
+
+**Listo cuando:** en una sesión de Claude Code, `ls` se ejecuta y aparece en el panel como autorizado, y un comando prohibido por tus reglas aparece bloqueado con su regla.
+
 ### Etapa 6 · Ensayo y paso a producción
 1. Ensayo con el agente guionado (`scripts/run_pack.py`) y revisión del panel: eventos, caché, aprobaciones, *Verificar cadena*.
 2. Producción: poner la aduana detrás de **HTTPS** (proxy inverso); definir `ADUANA_ADMIN_TOKEN` fuera del repositorio (credencial de servicio para scripts); respaldar `data/` (base, caja negra, claves); no usar `ADUANA_DEMO=1`.
@@ -114,5 +138,6 @@ Cada persona entra con su correo; la primera vez abre el enlace de alta, escanea
 ## Límites de esta versión (honestidad)
 - **Correo real:** hoy el enlace de alta llega a una *bandeja de desarrollo* (solo con `ADUANA_DEMO=1`). Para producción hay que conectar SMTP/Resend en `Mailer` (`engine/src/aduana/auth.py`); sin eso y sin modo demo, las altas deben hacerse con un administrador.
 - **Tokens de agentes** viven en `agents.yaml` (se comparan por hash al autenticar): protege ese archivo como una credencial.
+- **El hook de Claude Code depende de que el agente no pueda quitarlo.** Las reglas protegen `.claude/settings*.json` y `engine/hooks`, pero quien tenga acceso a la máquina puede desinstalarlo, y las reglas de `shell.exec` comparan texto: un comando se puede escribir de muchas formas. Es una capa de control y de evidencia, no un sandbox. Detalle en `docs/MOTOR_SPEC.md`, sección 8.
 - El filtro anti-injection y el DLP son **heurísticos**; la caja negra detecta manipulación, no la impide; el motor de decisiones es autorización, no un sandbox.
 - No incluido todavía: SSO/OIDC, passkeys, firma Ed25519 de la cadena, multi-organización, HTTPS gestionado.

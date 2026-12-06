@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 @dataclass
@@ -18,6 +18,8 @@ class ToolSpec:
     max_output: int = 20000  # caracteres maximos devueltos al agente
     simulated: bool = False  # conector de demostracion: no llama a un servicio real ni cuesta creditos
     defaults: dict[str, Any] = field(default_factory=dict)  # argumentos por defecto (p. ej. per_page) para respuestas cortas
+    authorize_only: bool = False  # la ejecuta el agente fuera de la Aduana: solo se autoriza por /v1/authorize
+    canonicalize: Callable[[dict[str, Any]], dict[str, Any]] | None = None  # forma unica de los argumentos antes de evaluar
 
     @property
     def connector(self) -> str:
@@ -43,6 +45,7 @@ def build_catalog(offline: bool, config: Path | None = None) -> tuple[dict[str, 
     """
     from .croma import CromaConnector
     from .generic import build_from_config
+    from .local import LocalConnector
     from .payments import PaymentsConnector
     from .web import WebConnector
 
@@ -52,6 +55,7 @@ def build_catalog(offline: bool, config: Path | None = None) -> tuple[dict[str, 
         extra, secrets_env, wanted = build_from_config(config, os.getenv("ADUANA_OFFLINE") == "1")
         wanted = [w for w in wanted if w in native]
     conns: dict[str, Connector] = {n: native[n]() for n in wanted}
+    conns["local"] = LocalConnector()  # acciones solo-autorizar: disponibles en todos los perfiles
     for c in extra:
         if c.name in conns:
             raise ValueError(f"Conector duplicado: {c.name}")

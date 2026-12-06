@@ -23,6 +23,8 @@ class Settings:
     demo: bool = field(default_factory=lambda: os.getenv("ADUANA_DEMO") == "1")  # habilita reset/alterar-log del panel
     approval_ttl_s: float = field(default_factory=lambda: float(os.getenv("ADUANA_APPROVAL_TTL", "600")))
     approval_timeout_s: float = field(default_factory=lambda: float(os.getenv("ADUANA_APPROVAL_TIMEOUT", "120")))
+    # Espera maxima de /v1/authorize por una aprobacion humana. Debe ser menor que el timeout del hook en settings.json.
+    hook_approval_timeout_s: float = field(default_factory=lambda: float(os.getenv("ADUANA_HOOK_APPROVAL_TIMEOUT", "90")))
     admin_token: str | None = field(default_factory=lambda: os.getenv("ADUANA_ADMIN_TOKEN") or None)
 
     def __post_init__(self) -> None:

@@ -41,6 +41,12 @@ class ExecuteRequest(BaseModel):
     wait: bool = True  # True: pausa hasta que el panel resuelva una aprobacion
 
 
+class AuthorizeRequest(BaseModel):
+    tool: str  # shell.exec | fs.write | web.fetch
+    args: dict[str, Any] = Field(default_factory=dict)
+    wait: bool = True  # True: espera la aprobacion humana hasta ADUANA_HOOK_APPROVAL_TIMEOUT
+
+
 class DecideRequest(BaseModel):
     decision: Literal["approve", "reject"]
     approver: str = "panel"  # solo lo respeta la credencial de servicio; con sesion firma el nombre de la persona

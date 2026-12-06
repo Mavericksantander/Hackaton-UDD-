@@ -59,6 +59,7 @@ ejecución única) → **caché**/presupuesto atómico → conector (llave de la
 | `schemas.py` | **Contrato del evento** que consume el panel |
 
 ## Para iterar
+- Capa 2 (hook de Claude Code para `Bash`, `Write`, `Edit`, `WebFetch`): `hooks/aduana_pretooluse.py` y `hooks/settings.example.json`; instalación en `../docs/INTEGRACION_CLIENTE.md`.
 - Reglas nuevas: `policies/policy.yaml`. Se valida al arrancar: si tiene un error, el servidor no inicia.
 - Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`), o sin servidor:
   `uv run aduana-verify data/audit.log --pubkey <public_key de /v1/admin/integrity>`.

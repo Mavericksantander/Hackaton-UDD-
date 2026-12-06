@@ -15,7 +15,7 @@ from .auth import SESSION_TTL_S, Auth, AuthError, Principal
 from .config import Settings
 from .core import Aduana
 from .gateway_mcp import McpAuth, build_mcp
-from .schemas import DecideRequest, EnrollConfirmRequest, ExecuteRequest, LoginRequest, StartRequest
+from .schemas import AuthorizeRequest, DecideRequest, EnrollConfirmRequest, ExecuteRequest, LoginRequest, StartRequest
 
 
 MAX_BODY_BYTES = 64 * 1024  # muy por encima de lo que acepta el motor (8 KB de argumentos) y de un mensaje MCP normal
@@ -172,7 +172,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/execute")
     async def execute(req: ExecuteRequest, agent=Depends(agent_from_header)):
-        return (await aduana.execute(agent, req.tool, req.args, req.wait)).as_dict()
+        out = await aduana.execute(agent, req.tool, req.args, req.wait)
+        spec = aduana.catalog.get(req.tool)
+        if spec and spec.authorize_only:  # el intento ya quedo en la cadena como bloqueado
+            raise HTTPException(403, out.motivo)
+        return out.as_dict()
+
+    @app.post("/v1/authorize")
+    async def authorize(req: AuthorizeRequest, agent=Depends(agent_from_header)):
+        """Capa 2 (hook de Claude Code): decide sobre una accion que el agente ejecutaria por su cuenta."""
+        out = await aduana.authorize(agent, req.tool, req.args, req.wait)
+        decision = {"ok": "allow", "pending_approval": "pending"}.get(out.status, "deny")
+        body = {"decision": decision, "trace_id": out.trace_id, "authorization_id": out.authorization_id}
+        if decision != "allow":
+            body["reason"] = out.motivo
+        if out.aprobacion_id:
+            body["approval_id"] = out.aprobacion_id
+        return body
 
     # --- API del panel ---
     @app.get("/v1/admin/overview", dependencies=[Depends(viewer)])

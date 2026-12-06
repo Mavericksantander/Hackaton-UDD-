@@ -15,6 +15,7 @@ from . import dlp, injection_filter
 from .approvals import ApprovalWaiters
 from .config import Settings
 from .connectors import build_catalog
+from .connectors.local import NotCanonical
 from .motor import Engine, Journal, Policy
 from .motor.canonical import KeyCollision, NormalizedArgs, normalize_args, omitted, sha256_hex
 from .registry import Agent, Registry
@@ -88,7 +89,12 @@ class Aduana:
             self.store.ensure_budget(a.id, a.budget)
 
     def allowed_tools(self, agent: Agent) -> list[str]:
-        return self.policy.tools_for(agent.id)
+        """Tools que el agente puede pedirle a la Aduana que ejecute (lo que ve por MCP)."""
+        return [t for t in self.policy.tools_for(agent.id) if not self.catalog[t].authorize_only]
+
+    def hook_tools(self, agent: Agent) -> list[str]:
+        """Acciones propias del agente que la policy le permite y que solo se autorizan (capa del hook)."""
+        return [t for t in self.policy.tools_for(agent.id) if self.catalog[t].authorize_only]
 
     def _record(self, agent: Agent, tool: str, args: dict, decision: str, motivo: str, capa: str, trace_id: str,
                 auth_id: str = "", costo: int = 0, cache_hit: bool = False, approval_id: str | None = None) -> None:
@@ -148,6 +154,11 @@ class Aduana:
             return revoked
 
         spec = self.catalog.get(tool_id)
+        if spec and spec.authorize_only:
+            return self._block(agent, tool_id, omitted("no evaluado: accion solo-autorizar"),
+                               f"'{tool_id}' la ejecuta el agente en su maquina: la Aduana solo la autoriza, por "
+                               "POST /v1/authorize (hook de Claude Code). No se puede pedir por MCP ni por /v1/execute.",
+                               "guard", trace_id)
         if spec and spec.defaults:  # respuestas cortas por defecto (p. ej. per_page=3)
             args = {**spec.defaults, **args}
         d = self.engine.evaluate(agent.id, tool_id, args, trace_id)
@@ -171,6 +182,9 @@ class Aduana:
         if revoked:
             return revoked
         spec = self.catalog[tool_id]
+        if spec.authorize_only:
+            raise RuntimeError(f"_run no ejecuta '{tool_id}': es solo-autorizar y no hay conector que llamar. "
+                               "Su decision se entrega por Aduana.authorize.")
         key = cache_key(agent.id, tool_id, args, spec.schema)
         if spec.ttl:
             hit = self.store.cache_get(key)
@@ -221,9 +235,69 @@ class Aduana:
         self._record(agent, tool_id, args, "allow", note, "policy", trace_id, auth_id, spec.cost, False, approval_id)
         return Outcome("ok", "allow", note, content, spec.cost, False, approval_id, trace_id, auth_id)
 
+    # ---------- solo autorizar (capa del hook) ----------
+    def _authorized_external(self, agent: Agent, tool_id: str, args: NormalizedArgs, trace_id: str, auth_id: str,
+                             digest: str, approval_id: str | None = None) -> Outcome:
+        """Permiso concedido para algo que ejecuta el agente. Queda en la cadena como `authorized_external`: la
+        Aduana da fe de lo que autorizo, no de que se haya ejecutado ni de su resultado."""
+        revoked = self._gate(agent, tool_id, args, trace_id, approval_id)
+        if revoked:
+            return revoked
+        self.journal.append("authorized_external", agent=agent.id, tool=tool_id, action_digest=digest,
+                            approval_id=approval_id, trace_id=trace_id)
+        note = "Autorizado: lo ejecuta el agente fuera de la Aduana."
+        self._record(agent, tool_id, args, "allow", note, "policy", trace_id, auth_id, 0, False, approval_id)
+        return Outcome("ok", "allow", note, aprobacion_id=approval_id, trace_id=trace_id, authorization_id=auth_id)
+
+    async def authorize(self, agent: Agent, tool_id: str, args: dict[str, Any], wait: bool = True) -> Outcome:
+        """Mismo recorrido que execute hasta la decision (revocacion, guards, policy, cadena), sin ejecutar nada.
+        status: ok = permitido; pending_approval = solo con wait=False; cualquier otro = negado."""
+        trace_id = uuid.uuid4().hex
+        tool_id = tool_label(tool_id)
+        revoked = self._gate(agent, tool_id, omitted("no evaluado: agente revocado"), trace_id)
+        if revoked:
+            return revoked
+        spec = self.catalog.get(tool_id)
+        if spec is None or not spec.authorize_only:
+            return self._block(agent, tool_id, omitted("no evaluado: no es una accion solo-autorizar"),
+                               f"/v1/authorize solo decide sobre acciones que ejecuta el agente "
+                               f"({', '.join(sorted(t for t, sp in self.catalog.items() if sp.authorize_only))}). "
+                               "Las herramientas de la Aduana se piden por MCP o /v1/execute.", "guard", trace_id)
+        if spec.canonicalize:
+            try:
+                args = spec.canonicalize(args)
+            except NotCanonical as exc:
+                return self._block(agent, tool_id, omitted("no evaluado: argumentos sin forma unica"),
+                                   f"Argumentos inválidos para '{tool_id}': {exc}.", "guard", trace_id)
+
+        d = self.engine.evaluate(agent.id, tool_id, args, trace_id)
+        if d.decision == "DENY":
+            self._record(agent, tool_id, d.args, "block", d.reason, _capa(d.rule_id), trace_id, d.authorization_id)
+            # Al agente solo se le nombra la regla. El panel y la cadena guardan el motivo completo; entregarle el
+            # patron exacto seria darle la receta para escribir el mismo comando de otra forma.
+            motivo = d.reason if _capa(d.rule_id) != "policy" else f"Regla {d.rule_id}."
+            return Outcome("blocked", "block", motivo, trace_id=trace_id, authorization_id=d.authorization_id)
+        leak = self._screen_args(d.args)
+        if leak:
+            return self._block(agent, tool_id, d.args, leak[1], leak[0], trace_id)
+        if d.decision == "ALLOW":
+            return self._authorized_external(agent, tool_id, d.args, trace_id, d.authorization_id, d.action_digest)
+
+        out = await self._request_approval(agent, tool_id, d.args, d.reason, trace_id, d.authorization_id,
+                                           d.action_digest, wait, self.s.hook_approval_timeout_s)
+        if wait and out.status == "pending_approval":
+            # Nadie decidio mientras el agente esperaba y el hook va a negar. Se cierra la solicitud: si alguien la
+            # aprobara despues, la cadena diria "autorizado" para algo que el agente ya no va a ejecutar.
+            ap = self.store.approval(out.aprobacion_id or "")
+            if ap and ap["estado"] == "pendiente":
+                self._expire(ap, "Nadie decidio dentro del tiempo de espera del hook: la accion NO se autorizo. "
+                                 "Debe solicitarse de nuevo.")
+            out = self._outcome_from_approval(out.aprobacion_id or "")
+        return out
+
     # ---------- aprobaciones ----------
     async def _request_approval(self, agent: Agent, tool_id: str, args: NormalizedArgs, reason: str, trace_id: str,
-                                auth_id: str, digest: str, wait: bool) -> Outcome:
+                                auth_id: str, digest: str, wait: bool, timeout_s: float | None = None) -> Outcome:
         aid = "apr_" + uuid.uuid4().hex[:10]
         self.store.add_approval({"id": aid, "agente": agent.id, "herramienta": tool_id, "args": args,
                                  "trace_id": trace_id, "authorization_id": auth_id, "creada": now_iso(),
@@ -236,7 +310,7 @@ class Aduana:
             return Outcome("pending_approval", "ask", f"Pendiente de aprobacion humana: {aid}. Consulta aduana_check_approval.",
                            aprobacion_id=aid, trace_id=trace_id, authorization_id=auth_id)
         self.waiters.register(aid)  # solo quien se queda esperando necesita que lo despierten
-        resolved = await self.waiters.wait(aid, self.s.approval_timeout_s)
+        resolved = await self.waiters.wait(aid, self.s.approval_timeout_s if timeout_s is None else timeout_s)
         return self._outcome_from_approval(aid, resolved)
 
     # ---------- vencimiento ----------
@@ -247,9 +321,9 @@ class Aduana:
             return False
         return age > self.s.approval_ttl_s
 
-    def _expire(self, ap: dict[str, Any]) -> None:
+    def _expire(self, ap: dict[str, Any], motivo: str | None = None) -> None:
         """Una aprobacion que nadie resolvio a tiempo NO se puede aprobar despues (evita pagos tardios fuera de contexto)."""
-        motivo = "Aprobacion vencida sin decision: la accion NO se ejecuto. Debe solicitarse de nuevo."
+        motivo = motivo or "Aprobacion vencida sin decision: la accion NO se ejecuto. Debe solicitarse de nuevo."
         if self.store.expire_approval(ap["id"], now_iso(), {"motivo": motivo}):
             agent = self.registry.agents[ap["agente"]]
             self._block(agent, ap["herramienta"], ap["args"], motivo, "approval", ap["trace_id"], ap["id"])
@@ -316,7 +390,10 @@ class Aduana:
         else:
             self.journal.append("approval_decided", agent=agent.id, tool=tool, action_digest=requested,
                                 approval_id=aid, approver=approver, decision="ALLOW", trace_id=trace)
-            out = await self._run(agent, tool, args, trace, ap["authorization_id"], requested, aid)
+            if self.catalog[tool].authorize_only:  # la ejecuta el agente: aqui solo queda constancia del permiso
+                out = self._authorized_external(agent, tool, args, trace, ap["authorization_id"], requested, aid)
+            else:
+                out = await self._run(agent, tool, args, trace, ap["authorization_id"], requested, aid)
             self.store.resolve_approval(aid, "aprobado", approver, now_iso(),
                                         {"status": out.status, "decision": out.decision,
                                          "motivo": f"Aprobado por {approver}." if out.status == "ok" else out.motivo,
@@ -341,7 +418,7 @@ class Aduana:
         agents = []
         for a in self.registry.agents.values():
             agents.append({"id": a.id, "name": a.name, "revoked": self.store.is_revoked(a.id),
-                           "tools": self.allowed_tools(a), **self.store.budget(a.id)})
+                           "tools": self.allowed_tools(a), "hook_tools": self.hook_tools(a), **self.store.budget(a.id)})
         evs = self.store.events(limit=100000)
         croma_total = None
         if "croma" in self.connectors:

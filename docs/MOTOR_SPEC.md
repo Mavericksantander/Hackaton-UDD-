@@ -239,6 +239,7 @@ JSONL append-only. Cada línea:
 | `approval_requested` | Se crea una aprobación | `approval_id` |
 | `approval_decided` | Alguien aprueba o rechaza | `approval_id`, `approver`, `decision` |
 | `executed` | El conector respondió | `result_hash`, `cost`, `cache_hit` |
+| `authorized_external` | Se permitió una acción que ejecuta el agente fuera de la Aduana (capa del hook, sección 8) | `approval_id` si hubo aprobación |
 | `blocked` | Bloqueo fuera del motor (revocado, presupuesto, injection en la respuesta, error del conector) | `layer`, `reason` |
 
 **Firma.** Llave Ed25519 en `data/aduana_ed25519` (se crea al iniciar con permisos 0600; `ADUANA_SIGNING_KEY`
@@ -315,3 +316,38 @@ revocado en ese instante, y una aprobación se ejecuta a lo más una vez.
 | 10:00 – 12:00 | Panel conectado al motor Python, quitar Canopy | todo verde |
 | 12:00 – 13:00 | Congelar; ensayar las jugadas del demo dos veces | |
 | 13:00 – 14:00 | Margen | |
+
+---
+
+## 8. Las dos capas de control y su alcance
+
+La Aduana controla al agente por dos vías. Usan la misma policy, el mismo motor y la misma cadena, pero **no dan la misma garantía**, y conviene no confundirlas.
+
+| | Capa 1: gateway MCP con bóveda | Capa 2: hook de Claude Code |
+|---|---|---|
+| Qué gobierna | Herramientas que el agente pide a la Aduana (`croma.*`, `payments.*`, conectores del cliente) | Herramientas propias del agente: `Bash`, `Write`, `Edit`, `WebFetch` |
+| Entrada | `/mcp` y `POST /v1/execute` | `POST /v1/authorize`, llamado por `engine/hooks/aduana_pretooluse.py` |
+| Quién ejecuta | La Aduana, con la llave de la bóveda | El agente, en su máquina |
+| Qué queda en la cadena | `executed` con el hash del resultado | `authorized_external`: se autorizó; la Aduana no ve si se ejecutó ni qué devolvió |
+| ¿Depende de que el agente coopere? | **No.** El agente no tiene las llaves: si no pasa por la Aduana, no llega a la herramienta | **Sí.** Funciona mientras el hook siga instalado y el agente no tenga otra forma de hacer lo mismo |
+
+### Acciones solo-autorizar
+
+`shell.exec {command, cwd}`, `fs.write {path}` y `web.fetch {url}` viven en el catálogo `local` (`connectors/local.py`) con `authorize_only=True`:
+
+- No se ofrecen por MCP y `/v1/execute` las rechaza con 403. `_run` lanza un error si alguien intenta ejecutarlas.
+- `/v1/authorize` recorre lo mismo que `execute` hasta la decisión: revocación, guards (tamaño, normalización, schema estricto), reglas, filtro de secretos en los argumentos, y la entrada `authorize` en la cadena.
+- `ALLOW` escribe `authorized_external`. `REQUIRE_APPROVAL` usa la cola normal de aprobaciones; al aprobar, `decide` escribe `approval_decided` y `authorized_external` y **no llama a `_run`**. Si nadie decide dentro de `ADUANA_HOOK_APPROVAL_TIMEOUT`, la solicitud pasa a `vencida` y ya no se puede aprobar: el agente recibió una negativa, y una aprobación tardía dejaría evidencia de un permiso que nadie usó.
+- **I5b también aquí.** `fs.write.path` se lleva a ruta absoluta y resuelta (`os.path.realpath`) antes de evaluar, y esa ruta resuelta es la que se evalúa, se guarda y se muestra. El hook la resuelve en la máquina del agente, que es la que conoce su directorio de trabajo y sus enlaces; el servidor repite la resolución y niega una ruta relativa en vez de adivinar contra qué directorio resolverla.
+- A `/v1/authorize` se entra con el token del agente, nunca con la credencial de servicio.
+
+### Lo que la capa 2 no garantiza
+
+1. **Se puede quitar.** Las reglas niegan que el agente escriba en `.claude/settings*.json`, `engine/hooks`, `engine/policies` y `engine/data`, por archivo y por shell. Pero un usuario con acceso a la máquina puede borrar el hook, y Claude Code admite otras fuentes de configuración. Para que el usuario no pueda quitarlo, el hook debe ir en la configuración administrada de la organización.
+2. **Las reglas de shell comparan texto.** `rm -rf` se niega; el mismo efecto escrito con variables, en base64, dentro de un script que el agente creó antes, o con otra herramienta (`find -delete`, `python -c`) no calza con el patrón. La lista de reglas frena lo evidente y deja rastro; no demuestra que algo sea imposible.
+3. **No es un sandbox.** Un comando permitido puede hacer más de lo que su texto sugiere. Si se necesita contención real, el agente debe correr en un contenedor o una VM sin acceso a los secretos, y la Aduana se suma a eso, no lo reemplaza.
+4. **Solo cubre lo que el hook traduce.** `Read`, `Grep`, `Glob` y los subagentes no se consultan por defecto. Leer un `.env` con `Read` no pasa por la Aduana; con `cat` sí.
+5. **Autorizar no es ejecutar.** `authorized_external` prueba que la Aduana dijo que sí a esa acción exacta (por su `action_digest`), no que el agente la haya ejecutado ni con qué resultado.
+6. **Si el servidor corre en otra máquina**, la resolución de rutas del servidor no ve los enlaces del agente y la protección depende de la que hace el hook.
+
+Lo que sí da: una sola policy para todo lo que hace el agente, aprobación humana para acciones locales sensibles, corte inmediato al revocar, y un registro firmado de cada intento, permitido o negado.
