@@ -68,13 +68,14 @@ rules:
       - {field: path, op: matches, value: '(?i)/\.claude/settings[^/]*\.json$|/engine/(hooks|policies|data)(/|$)'}
 
   # Leer con la herramienta Read o Grep se trata igual que `cat` por shell. Los ejemplos (.env.example) si se leen.
-  # engine/policies y engine/data guardan los tokens de los agentes y la llave que firma la evidencia.
+  # engine/policies y engine/data guardan los tokens de los agentes y la llave que firma la evidencia. El hook y su
+  # configuracion se protegen igual que en escritura: lo que el agente no puede tocar, tampoco lo inspecciona.
   - id: deny-fs-lee-secretos
-    reason: "No se leen archivos de secretos (.env, llaves SSH, credenciales, ni la policy o los datos de la Aduana)."
+    reason: "No se leen archivos de secretos (.env, llaves SSH, credenciales) ni el control de la Aduana (hook, su configuración, policy y datos)."
     action: fs.read
     effect: deny
     params:
-      - {field: path, op: matches, value: '(?i)/\.ssh(/|$)|/\.env(?!\.(example|sample|template)$)(\.[^/]*)?$|/\.aws(/|$)|/\.netrc$|/credentials(\.[^/]*)?$|/engine/(policies|data)(/|$)|aduana_ed25519'}
+      - {field: path, op: matches, value: '(?i)/\.ssh(/|$)|/\.env(?!\.(example|sample|template)$)(\.[^/]*)?$|/\.aws(/|$)|/\.netrc$|/credentials(\.[^/]*)?$|/\.claude/settings[^/]*\.json$|/engine/(hooks|policies|data)(/|$)|aduana_ed25519'}
 
   # --- require_approval: shell ---
   - id: approve-shell-git-push

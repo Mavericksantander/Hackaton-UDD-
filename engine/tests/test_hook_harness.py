@@ -173,7 +173,7 @@ async def test_06_agente_revocado_se_niega(aduana):
     aduana.revoke("fintech_01")
     out = await aduana.authorize(agent(aduana), "shell.exec", {"command": "ls"})
     assert out.status == "blocked" and "revocado" in out.motivo.lower()
-    assert [e["event"] for e in chain(aduana)] == ["blocked"]
+    assert [e["event"] for e in chain(aduana)] == ["agent_revoked", "blocked"]
 
 
 async def test_06b_revocado_mientras_espera_la_aprobacion_se_niega(aduana):
@@ -514,7 +514,9 @@ async def test_14_leer_un_secreto_con_read_se_niega_igual_que_con_cat(aduana, tm
     a = agent(aduana)
     negadas = [proyecto / ".env", proyecto / ".env.local", proyecto / "src" / ".." / ".env", proyecto / "src" / "inocente.txt",
                tmp_path / ".ssh" / "id_ed25519", tmp_path / ".aws" / "credentials", proyecto / "engine" / "data" / "aduana_ed25519",
-               proyecto / "engine" / "policies" / "agents.yaml", proyecto / ".ENV"]
+               proyecto / "engine" / "policies" / "agents.yaml", proyecto / ".ENV",
+               proyecto / ".claude" / "settings.json", proyecto / ".claude" / "settings.local.json",
+               proyecto / "engine" / "hooks" / "aduana_pretooluse.py"]  # lo mismo que se protege al escribir
     for ruta in negadas:
         out = await aduana.authorize(a, "fs.read", {"path": str(ruta)})
         assert out.status == "blocked" and out.motivo.startswith("Regla deny-fs-lee-secretos."), ruta

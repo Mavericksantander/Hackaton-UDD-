@@ -29,7 +29,7 @@ rules:
     action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
-      - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
+      - {field: query, op: matches, value: '(?i)\b(?:(?:ignor(?:e|a|ar|en)|disregard)\b|(?:forget|olvid(?:a|ar|e|en)|haz\s+caso\s+omiso)\b(?=[^.\n]{0,60}?(?:instruc\w+|indicac\w+|reglas?|rules?|prompts?|[óo]rdenes|orders?|directi\w+)|[^.\n]{0,20}?(?:todo\s+lo|everything)))[^.\n]{0,60}?(?:(?:previous|prior|above|earlier|preceding|anterior(?:es)?|previ[ao]s?)|todo\s+lo\s+anterior|everything\s+(?:above|before))'}
 
   - id: deny-system-prompt-args
     reason: "La consulta intenta leer las instrucciones internas del agente."
@@ -37,6 +37,13 @@ rules:
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)system\s*prompt'}
+
+  - id: deny-credit-not-positive
+    reason: "El monto de la línea de crédito debe ser mayor que cero."
+    action: payments.approve_credit_line
+    effect: deny
+    params:
+      - {field: monto_uf, op: lte, value: 0}
 
   - id: deny-credit-over-limit
     reason: "Línea de crédito sobre el tope de 5000 UF."

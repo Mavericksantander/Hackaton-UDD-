@@ -20,7 +20,7 @@ Todo se corre desde `engine/`. Con `--offline` no se gastan créditos de Croma.
 ## 2. Primeras pruebas (en orden, con resultado esperado)
 | # | Comando | Esperado |
 |---|---|---|
-| 1 | `uv run pytest -q` | 178 passed |
+| 1 | `uv run pytest -q` | 211 passed |
 | 2 | `curl localhost:8000/health` | `{"ok":true,...}` |
 | 3 | `uv run python scripts/mcp_smoke.py` | cada agente ve solo sus tools |
 | 4 | `uv run python scripts/mcp_demo_agent.py` | verde (caché), rojo (trampa), 9.500 UF bloqueado, 1.500 UF **pausado** |
