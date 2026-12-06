@@ -234,6 +234,35 @@ JSONL append-only. Cada línea:
 en base64. `/v1/admin/evidence` incluye la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba
 cadena y firmas sin acceso al servidor. Dependencia: `cryptography`.
 
+### 5b. Estados de una aprobación
+
+Las únicas transiciones válidas viven en `store.TRANSITIONS` y `Store._move` es la única función que cambia
+el estado. Cada una es un `UPDATE ... WHERE estado = <origen>`, así que dos llamadas simultáneas no pueden
+tomar la misma transición.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pendiente: REQUIRE_APPROVAL
+    pendiente --> ejecutando: decide() toma la aprobación (I9)
+    pendiente --> invalidada: revocan al agente
+    ejecutando --> invalidada: la acción ya no coincide con la pedida (I8)
+    ejecutando --> rechazado: el aprobador rechaza
+    ejecutando --> aprobado: el aprobador aprueba, resultado guardado
+    invalidada --> [*]
+    rechazado --> [*]
+    aprobado --> [*]
+```
+
+`aprobado` significa que una persona aprobó; el campo `resultado` dice qué pasó al ejecutar. Si el agente está
+revocado o sin presupuesto en ese momento, `_run` bloquea y el resultado queda como bloqueado.
+
+**I13. Revocar corta todo.** `Aduana.revoke` marca al agente e invalida sus aprobaciones `pendiente` en la misma
+transacción, deja un `blocked` por cada una en la cadena y despierta a las llamadas en pausa. Además `_run`,
+la única función que llama a un conector, consulta la revocación justo antes de ejecutar.
+
+Invariante que protege este diseño: no existe una entrada `executed` en la cadena para un agente que estaba
+revocado en ese instante, y una aprobación se ejecuta a lo más una vez.
+
 ---
 
 ## 6. Plan de migración sin riesgo

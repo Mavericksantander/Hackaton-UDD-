@@ -256,3 +256,88 @@ def test_23_schema_que_el_validador_no_recorre_no_arranca(aduana):
     for schema in malos:
         with pytest.raises(SchemaError):
             Engine(aduana.policy, aduana.journal, {"demo.tool": schema})
+
+
+# --- Revocación: alcanza también a lo que el agente dejó esperando aprobación ---
+
+async def test_24_revocar_invalida_las_aprobaciones_pendientes(aduana):
+    """El agente pedía un crédito, lo revocaban, y el aprobador ejecutaba igual lo que había quedado en cola."""
+    calls = spy(aduana, "payments")
+    out = await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                               {"cliente": "X", "monto_uf": 100}, wait=False)
+    assert aduana.revoke("fintech_01") == [out.aprobacion_id]
+    assert aduana.store.approval(out.aprobacion_id)["estado"] == "invalidada"
+    res = await aduana.decide(out.aprobacion_id, "approve", "ana")
+    assert res.status == "rejected" and "revocado" in res.motivo
+    assert calls == []
+    bloqueos = [e for e in chain(aduana) if e["event"] == "blocked" and e.get("approval_id") == out.aprobacion_id]
+    assert bloqueos and bloqueos[-1]["layer"] == "revocado"  # queda en la cadena
+    assert aduana.integrity()["valid"] is True
+
+
+async def test_25_revocar_despierta_a_la_llamada_en_pausa(aduana):
+    task = asyncio.create_task(aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                                              {"cliente": "X", "monto_uf": 100}))
+    await asyncio.sleep(0.1)
+    aduana.revoke("fintech_01")
+    out = await asyncio.wait_for(task, 2)  # sin esperar los 120 s del timeout de aprobación
+    assert out.status == "rejected" and "revocado" in out.motivo
+
+
+async def test_26_revocado_no_ejecuta_aunque_la_aprobacion_siga_pendiente(aduana):
+    """La puerta está en _run: aunque la revocación no haya pasado por Aduana.revoke, nada llega al conector."""
+    calls = spy(aduana, "payments")
+    out = await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                               {"cliente": "X", "monto_uf": 100}, wait=False)
+    aduana.store._q("INSERT INTO revocados VALUES ('fintech_01')")
+    res = await aduana.decide(out.aprobacion_id, "approve", "ana")
+    assert res.status == "blocked" and "revocado" in res.motivo.lower()
+    assert calls == []
+
+
+async def test_27_una_aprobacion_solo_cambia_de_estado_por_transiciones_validas(aduana):
+    out = await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                               {"cliente": "X", "monto_uf": 100}, wait=False)
+    aid = out.aprobacion_id
+    # nadie la tomó con claim_approval: no se puede cerrar directo
+    assert aduana.store.resolve_approval(aid, "aprobado", "intruso", "ahora", {"status": "ok"}) is False
+    assert aduana.store.approval(aid)["estado"] == "pendiente"
+    with pytest.raises(ValueError, match="Transición de aprobación inválida"):
+        aduana.store._move(aid, "aprobado", "pendiente")
+    with pytest.raises(ValueError, match="Transición de aprobación inválida"):
+        aduana.store._move(aid, "pendiente", "aprobado")
+
+
+async def test_28_sin_espera_no_queda_nadie_registrado_esperando(aduana):
+    await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                         {"cliente": "X", "monto_uf": 100}, wait=False)
+    assert aduana.waiters._events == {}
+
+
+def test_29_revocar_por_la_api_invalida_y_deja_evidencia(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from aduana.app import create_app
+    from aduana.config import Settings
+
+    monkeypatch.setenv("ADUANA_OFFLINE", "1")
+    app = create_app(Settings(data_dir=tmp_path, admin_token="adm"))
+    client, adm = TestClient(app), {"X-Admin-Token": "adm"}
+    r = client.post("/v1/execute", headers={"Authorization": "Bearer aduana_fintech_01"},
+                    json={"tool": "payments.approve_credit_line", "args": {"cliente": "X", "monto_uf": 100}, "wait": False})
+    aid = r.json()["aprobacion_id"]
+    assert client.post("/v1/admin/agents/fintech_01/revoke", headers=adm).json()["invalidated_approvals"] == [aid]
+    assert client.post(f"/v1/admin/approvals/{aid}/decide", headers=adm,
+                       json={"decision": "approve", "approver": "ana"}).json()["status"] == "rejected"
+    entries = client.get("/v1/admin/evidence", headers=adm).json()["audit_entries"]
+    assert any(e["event"] == "blocked" and e.get("approval_id") == aid for e in entries)
+    assert not any(e["event"] == "executed" for e in entries)
+
+
+async def test_30_un_revocado_no_puede_pedir_aprobaciones(aduana):
+    aduana.revoke("fintech_01")
+    out = await aduana.execute(agent(aduana, "fintech_01"), "payments.approve_credit_line",
+                               {"cliente": "X", "monto_uf": 100}, wait=False)
+    assert out.status == "blocked" and "revocado" in out.motivo.lower()
+    assert aduana.store.approvals() == []  # no le deja trabajo a un humano
+    assert [e["event"] for e in chain(aduana)] == ["blocked"]  # ni siquiera se evalúa

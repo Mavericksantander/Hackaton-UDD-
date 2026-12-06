@@ -27,6 +27,13 @@ CREATE TABLE IF NOT EXISTS revocados (agente TEXT PRIMARY KEY);
 """
 
 
+# Estados de una aprobación y sus únicas transiciones (statechart en docs/MOTOR_SPEC.md, sección 5b).
+TRANSITIONS: dict[str, frozenset[str]] = {
+    "pendiente": frozenset({"ejecutando", "invalidada"}),
+    "ejecutando": frozenset({"aprobado", "rechazado", "invalidada"}),
+}
+
+
 class Store:
     def __init__(self, path: Path):
         self._db = sqlite3.connect(str(path), check_same_thread=False)
@@ -105,8 +112,18 @@ class Store:
         self._q("UPDATE presupuesto SET ahorrados=ahorrados+? WHERE agente=?", (n, agent))
 
     # --- revocaciones ---
-    def revoke(self, agent: str) -> None:
-        self._q("INSERT OR IGNORE INTO revocados VALUES (?)", (agent,))
+    def revoke(self, agent: str) -> list[str]:
+        """Revoca e invalida, en la misma transacción, lo que el agente dejó esperando aprobación.
+        Devuelve los ids invalidados."""
+        resultado = json.dumps({"motivo": "El agente fue revocado antes de que alguien decidiera: no se ejecuta."},
+                               ensure_ascii=False)
+        with self._lock:
+            self._db.execute("INSERT OR IGNORE INTO revocados VALUES (?)", (agent,))
+            rows = self._db.execute(
+                "UPDATE aprobaciones SET estado='invalidada', aprobador='sistema:revocacion', resultado=?"
+                " WHERE agente=? AND estado='pendiente' RETURNING id", (resultado, agent)).fetchall()
+            self._db.commit()
+            return [r["id"] for r in rows]
 
     def restore(self, agent: str) -> None:
         self._q("DELETE FROM revocados WHERE agente=?", (agent,))
@@ -121,9 +138,19 @@ class Store:
                 (row["id"], row["agente"], row["herramienta"], json.dumps(row["args"], ensure_ascii=False),
                  row["trace_id"], row["authorization_id"], "pendiente", row["creada"], row["action_digest"]))
 
+    def _move(self, id: str, src: str, dst: str, aprobador: str | None = None, resuelta: str | None = None,
+              resultado: dict | None = None) -> bool:
+        """Única vía para cambiar el estado de una aprobación. True solo si la fila estaba en `src`."""
+        if dst not in TRANSITIONS.get(src, frozenset()):
+            raise ValueError(f"Transición de aprobación inválida: {src} -> {dst}. Las válidas están en store.TRANSITIONS.")
+        return self._exec(
+            "UPDATE aprobaciones SET estado=?, aprobador=COALESCE(?, aprobador), resuelta=COALESCE(?, resuelta),"
+            " resultado=COALESCE(?, resultado) WHERE id=? AND estado=?",
+            (dst, aprobador, resuelta, json.dumps(resultado, ensure_ascii=False) if resultado else None, id, src)) == 1
+
     def claim_approval(self, id: str) -> bool:
         """I9: solo una llamada puede pasar una aprobación de 'pendiente' a 'ejecutando'."""
-        return self._exec("UPDATE aprobaciones SET estado='ejecutando' WHERE id=? AND estado='pendiente'", (id,)) == 1
+        return self._move(id, "pendiente", "ejecutando")
 
     def approval(self, id: str) -> dict[str, Any] | None:
         r = self._q("SELECT * FROM aprobaciones WHERE id=?", (id,))
@@ -139,6 +166,6 @@ class Store:
                        (estado,) if estado else ())
         return [self.approval(r["id"]) for r in rows]  # type: ignore[misc]
 
-    def resolve_approval(self, id: str, estado: str, aprobador: str, resuelta: str, resultado: dict | None) -> None:
-        self._q("UPDATE aprobaciones SET estado=?, aprobador=?, resuelta=?, resultado=? WHERE id=? AND estado IN ('pendiente','ejecutando')",
-                (estado, aprobador, resuelta, json.dumps(resultado, ensure_ascii=False) if resultado else None, id))
+    def resolve_approval(self, id: str, estado: str, aprobador: str, resuelta: str, resultado: dict | None) -> bool:
+        """Cierra una aprobación que esta llamada ya tomó con claim_approval."""
+        return self._move(id, "ejecutando", estado, aprobador, resuelta, resultado)

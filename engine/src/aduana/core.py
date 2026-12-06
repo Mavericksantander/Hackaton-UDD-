@@ -92,13 +92,34 @@ class Aduana:
         self._record(agent, tool, args, "block", motivo, capa, trace_id, auth, approval_id=approval_id)
         return Outcome("blocked", "block", motivo, aprobacion_id=approval_id, trace_id=trace_id, authorization_id=auth)
 
+    # ---------- revocación ----------
+    def _gate(self, agent: Agent, tool_id: str, args: NormalizedArgs, trace_id: str,
+              approval_id: str | None = None) -> Outcome | None:
+        """Un agente revocado no avanza. Se consulta al entrar y de nuevo justo antes de ejecutar, porque entre
+        ambos puede pasar una espera de aprobación."""
+        if not self.store.is_revoked(agent.id):
+            return None
+        return self._block(agent, tool_id, args, "Agente revocado: acceso cortado.", "revocado", trace_id, approval_id)
+
+    def revoke(self, agent_id: str) -> list[str]:
+        """Revoca al agente e invalida sus aprobaciones pendientes. Devuelve los ids invalidados."""
+        agent = self.registry.agents[agent_id]
+        invalidated = self.store.revoke(agent_id)
+        for aid in invalidated:
+            ap = self.store.approval(aid)
+            assert ap is not None
+            self._block(agent, ap["herramienta"], omitted("aprobacion invalidada por revocacion"),
+                        "Aprobacion invalidada: el agente fue revocado.", "revocado", ap["trace_id"], aid)
+            self.waiters.release(aid)
+        return invalidated
+
     # ---------- pipeline ----------
     async def execute(self, agent: Agent, tool_id: str, args: dict[str, Any], wait: bool = True) -> Outcome:
         trace_id = uuid.uuid4().hex
         tool_id = tool_label(tool_id)
-        if self.store.is_revoked(agent.id):
-            return self._block(agent, tool_id, omitted("no evaluado: agente revocado"),
-                               "Agente revocado: acceso cortado.", "revocado", trace_id)
+        revoked = self._gate(agent, tool_id, omitted("no evaluado: agente revocado"), trace_id)
+        if revoked:
+            return revoked
 
         d = self.engine.evaluate(agent.id, tool_id, args, trace_id)
         if d.decision == "DENY":
@@ -114,6 +135,9 @@ class Aduana:
         if not isinstance(args, NormalizedArgs):
             raise TypeError("_run solo ejecuta los argumentos que el motor evaluó (Decision.args o "
                             "normalize_args(...)). Pasar el dict recibido permite evaluar un valor y ejecutar otro.")
+        revoked = self._gate(agent, tool_id, args, trace_id, approval_id)
+        if revoked:
+            return revoked
         spec = self.catalog[tool_id]
         key = cache_key(tool_id, args)
         if spec.ttl:
@@ -165,12 +189,12 @@ class Aduana:
                                  "action_digest": digest})
         self.journal.append("approval_requested", agent=agent.id, tool=tool_id, action_digest=digest,
                             approval_id=aid, trace_id=trace_id)
-        self.waiters.register(aid)
         self._record(agent, tool_id, args, "ask", f"Requiere aprobacion humana ({aid}): {reason}", "approval",
                      trace_id, auth_id, 0, False, aid)
         if not wait:
             return Outcome("pending_approval", "ask", f"Pendiente de aprobacion humana: {aid}. Consulta aduana_check_approval.",
                            aprobacion_id=aid, trace_id=trace_id, authorization_id=auth_id)
+        self.waiters.register(aid)  # solo quien se queda esperando necesita que lo despierten
         resolved = await self.waiters.wait(aid, self.s.approval_timeout_s)
         return self._outcome_from_approval(aid, resolved)
 
@@ -184,7 +208,8 @@ class Aduana:
         if ap["estado"] == "ejecutando":
             return Outcome("pending_approval", "ask", f"Aprobada, en ejecucion ({aid}).", **base)
         if ap["estado"] == "invalidada":
-            return Outcome("rejected", "block", "La solicitud cambio despues de pedirse: no se ejecuta.", **base)
+            motivo = (ap["resultado"] or {}).get("motivo", "La solicitud cambio despues de pedirse: no se ejecuta.")
+            return Outcome("rejected", "block", motivo, **base)
         if ap["estado"] == "rechazado":
             return Outcome("rejected", "block", f"Rechazado por {ap['aprobador']}.", **base)
         res = ap["resultado"] or {}

@@ -121,8 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def revoke(agent_id: str):
         if agent_id not in aduana.registry.agents:
             raise HTTPException(404, "Agente no encontrado")
-        aduana.store.revoke(agent_id)
-        return {"agent": agent_id, "revoked": True}
+        return {"agent": agent_id, "revoked": True, "invalidated_approvals": aduana.revoke(agent_id)}
 
     @app.post("/v1/admin/agents/{agent_id}/restore", dependencies=[Depends(admin)])
     def restore(agent_id: str):
