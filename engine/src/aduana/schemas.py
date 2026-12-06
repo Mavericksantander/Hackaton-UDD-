@@ -31,7 +31,7 @@ class TraceEvent(BaseModel):
     cache_hit: bool = False
     authorization_id: str = ""
     trace_id: str = ""
-    capa: str = ""  # que capa decidio: default_deny | arg_bound | canopy | budget | cache | injection_filter | approval
+    capa: str = ""  # que capa decidio: default_deny | guard | policy | budget | cache | injection_filter | approval | revocado | conector
     aprobacion_id: str | None = None
 
 

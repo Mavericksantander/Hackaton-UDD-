@@ -1,6 +1,6 @@
 """Persistencia SQLite: eventos (vista del panel), cache, presupuesto, aprobaciones, revocaciones.
 
-La integridad encadenada la aporta el audit.log de Canopy; `eventos` es solo la vista del panel.
+La integridad encadenada la aporta el Journal (data/audit.log); `eventos` es solo la vista del panel.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT, expires REAL
 CREATE TABLE IF NOT EXISTS presupuesto (agente TEXT PRIMARY KEY, tope INTEGER, gastados INTEGER DEFAULT 0, ahorrados INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS aprobaciones (
   id TEXT PRIMARY KEY, agente TEXT, herramienta TEXT, args TEXT, trace_id TEXT, authorization_id TEXT,
-  estado TEXT, aprobador TEXT, creada TEXT, resuelta TEXT, resultado TEXT);
+  estado TEXT, aprobador TEXT, creada TEXT, resuelta TEXT, resultado TEXT, action_digest TEXT);
 CREATE TABLE IF NOT EXISTS revocados (agente TEXT PRIMARY KEY);
 """
 
@@ -34,12 +34,23 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self._db.executescript(SCHEMA)
+            cols = {r["name"] for r in self._db.execute("PRAGMA table_info(aprobaciones)")}
+            if "action_digest" not in cols:  # bases creadas con el motor anterior
+                self._db.execute("ALTER TABLE aprobaciones ADD COLUMN action_digest TEXT")
+                self._db.commit()
 
     def _q(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
             cur = self._db.execute(sql, params)
             self._db.commit()
             return cur.fetchall()
+
+    def _exec(self, sql: str, params: tuple = ()) -> int:
+        """Ejecuta y devuelve cuántas filas cambió: base de las operaciones atómicas."""
+        with self._lock:
+            cur = self._db.execute(sql, params)
+            self._db.commit()
+            return cur.rowcount
 
     # --- eventos ---
     def add_event(self, e: TraceEvent) -> None:
@@ -79,8 +90,16 @@ class Store:
         return {"tope": r["tope"], "gastados": r["gastados"], "ahorrados": r["ahorrados"],
                 "restantes": max(0, r["tope"] - r["gastados"])}
 
-    def add_spent(self, agent: str, n: int) -> None:
-        self._q("UPDATE presupuesto SET gastados=gastados+? WHERE agente=?", (n, agent))
+    def reserve(self, agent: str, n: int) -> bool:
+        """I10: descuenta solo si alcanza, en un único UPDATE. Sin carrera entre llamadas simultáneas."""
+        if n <= 0:
+            return True
+        return self._exec("UPDATE presupuesto SET gastados=gastados+? WHERE agente=? AND tope-gastados>=?",
+                          (n, agent, n)) == 1
+
+    def refund(self, agent: str, n: int) -> None:
+        if n > 0:
+            self._q("UPDATE presupuesto SET gastados=MAX(0, gastados-?) WHERE agente=?", (n, agent))
 
     def add_saved(self, agent: str, n: int) -> None:
         self._q("UPDATE presupuesto SET ahorrados=ahorrados+? WHERE agente=?", (n, agent))
@@ -97,9 +116,14 @@ class Store:
 
     # --- aprobaciones ---
     def add_approval(self, row: dict[str, Any]) -> None:
-        self._q("INSERT INTO aprobaciones (id,agente,herramienta,args,trace_id,authorization_id,estado,creada) VALUES (?,?,?,?,?,?,?,?)",
+        self._q("INSERT INTO aprobaciones (id,agente,herramienta,args,trace_id,authorization_id,estado,creada,action_digest)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 (row["id"], row["agente"], row["herramienta"], json.dumps(row["args"], ensure_ascii=False),
-                 row["trace_id"], row["authorization_id"], "pendiente", row["creada"]))
+                 row["trace_id"], row["authorization_id"], "pendiente", row["creada"], row["action_digest"]))
+
+    def claim_approval(self, id: str) -> bool:
+        """I9: solo una llamada puede pasar una aprobación de 'pendiente' a 'ejecutando'."""
+        return self._exec("UPDATE aprobaciones SET estado='ejecutando' WHERE id=? AND estado='pendiente'", (id,)) == 1
 
     def approval(self, id: str) -> dict[str, Any] | None:
         r = self._q("SELECT * FROM aprobaciones WHERE id=?", (id,))
@@ -116,5 +140,5 @@ class Store:
         return [self.approval(r["id"]) for r in rows]  # type: ignore[misc]
 
     def resolve_approval(self, id: str, estado: str, aprobador: str, resuelta: str, resultado: dict | None) -> None:
-        self._q("UPDATE aprobaciones SET estado=?, aprobador=?, resuelta=?, resultado=? WHERE id=? AND estado='pendiente'",
+        self._q("UPDATE aprobaciones SET estado=?, aprobador=?, resuelta=?, resultado=? WHERE id=? AND estado IN ('pendiente','ejecutando')",
                 (estado, aprobador, resuelta, json.dumps(resultado, ensure_ascii=False) if resultado else None, id))

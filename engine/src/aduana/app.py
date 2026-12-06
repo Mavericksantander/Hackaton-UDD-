@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
+import secrets
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +20,11 @@ from .schemas import DecideRequest, ExecuteRequest
 def create_app(settings: Settings | None = None) -> FastAPI:
     aduana = Aduana(settings)
     _, manager = build_mcp(aduana)
+    # I12: el panel siempre exige token. Si no se configuro, se genera uno y solo se muestra en esta consola,
+    # asi un agente con shell no puede aprobar sus propias acciones.
+    admin_token = aduana.s.admin_token or secrets.token_urlsafe(24)
+    if not aduana.s.admin_token:
+        print(f"[aduana] ADUANA_ADMIN_TOKEN generado para esta sesion: {admin_token}", flush=True)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -28,6 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://localhost:3000"],
                        allow_methods=["*"], allow_headers=["*"])
     app.state.aduana = aduana
+    app.state.admin_token = admin_token
     app.mount("/mcp", McpAuth(aduana, manager))  # cliente: http://localhost:8000/mcp/
 
     def agent_from_header(authorization: str | None = Header(default=None)):
@@ -38,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return agent
 
     def admin(x_admin_token: str | None = Header(default=None)):
-        if aduana.s.admin_token and x_admin_token != aduana.s.admin_token:
+        if not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), admin_token.encode()):
             raise HTTPException(401, "Admin token requerido")
 
     @app.get("/health")
@@ -89,6 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/admin/agents/{agent_id}/restore", dependencies=[Depends(admin)])
     def restore(agent_id: str):
+        if agent_id not in aduana.registry.agents:
+            raise HTTPException(404, "Agente no encontrado")
         aduana.store.restore(agent_id)
         return {"agent": agent_id, "revoked": False}
 
@@ -98,9 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/v1/admin/evidence", dependencies=[Depends(admin)])
     def evidence():
-        entries = list(aduana.audit.iter_entries())
         return {"integrity": aduana.integrity(), "overview": aduana.overview(),
-                "audit_entries": [e.__dict__ if hasattr(e, "__dict__") else e for e in entries]}
+                "audit_entries": list(aduana.journal.entries())}
 
     return app
 

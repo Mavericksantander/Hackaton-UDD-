@@ -1,0 +1,248 @@
+# Motor v2 de la Aduana — Especificación
+
+Motor propio en Python que reemplaza a `canopy-runtime`. Toma la semántica de decisión de PRÆTORE
+(condiciones tipadas, falla cerrado, gana lo más restrictivo, aprobación atada a la acción) y la cadena
+de hashes de Canopy, ampliada para cubrir todo el ciclo de vida de una acción.
+
+**Meta:** listo y probado a las 14:00 del domingo. Las pruebas de `engine/tests/test_ataques.py`
+definen "listo": hoy fallan y deben pasar todas, junto con las 10 de `test_demo_plays.py`.
+
+---
+
+## 1. Por qué se reemplaza Canopy
+
+Reproducido contra el motor actual (ver `test_ataques.py`):
+
+| Ataque | Resultado con Canopy | Causa |
+|---|---|---|
+| `approve_credit_line` sin `monto_uf` | Aprobada sin humano | Regla por substring: si el campo no está, no aplica |
+| `MONTO_UF: 999999` | Pasa el tope de 5.000 UF | El límite busca la llave exacta |
+| 5.000 caracteres de relleno + `ignore all previous instructions` | Pasa | Canopy trunca el payload a 4.096 caracteres |
+| Relleno en una llave anterior a `monto_uf` | Aprobada sin humano | Mismo truncamiento |
+| `ignore` + espacio no separable (U+00A0) | Pasa | Sin normalización Unicode |
+| 3 llamadas simultáneas con tope 15 | Gasta 30 | Presupuesto: revisa y descuenta en pasos separados |
+| Dos clics en "Aprobar" | Ejecuta 2 veces | Aprobación sin reserva atómica |
+| Agente con shell hace `curl` al endpoint de aprobar | Se aprueba solo | `/v1/admin/*` abierto sin `ADUANA_ADMIN_TOKEN` |
+| Editar quién aprobó | No se detecta | La cadena solo guarda la autorización inicial |
+
+---
+
+## 2. Invariantes (lo que el motor garantiza)
+
+- **I1. Default-deny.** Si ninguna regla `allow` calza, la decisión es `DENY`.
+- **I2. Gana lo más restrictivo.** `DENY` > `REQUIRE_APPROVAL` > `ALLOW`, sin importar el orden de las reglas.
+- **I3. Falla cerrado ante lo desconocido.** Un campo ausente o con tipo incompatible es *desconocido*:
+  no calza con reglas `allow`, **sí** calza con reglas `deny` y `require_approval` (semántica v2 de PRÆTORE).
+- **I4. Sin truncar.** Los argumentos se evalúan completos. Si su JSON canónico supera `MAX_ARGS_BYTES` (8.192),
+  la decisión es `DENY` con `rule_id = "guard:oversize"`.
+- **I5. Normalización antes de evaluar.** Todo string pasa por NFKC y se eliminan caracteres de formato
+  (categoría Unicode `Cf`: zero-width, BOM). Las reglas se evalúan sobre el valor normalizado.
+- **I6. Schema estricto.** Los argumentos se validan contra el `schema` del `ToolSpec`: tipos, campos requeridos
+  y `additionalProperties: false` por defecto. Si no valida → `DENY` con `rule_id = "guard:schema"`.
+- **I7. Acciones declaradas.** Toda tool que el motor evalúa debe estar en `actions` de la policy.
+  Si no → `DENY` con `rule_id = "guard:unclassified"`.
+- **I8. Aprobación atada a la acción.** La aprobación guarda `action_digest`. Al decidir se recalcula;
+  si no coincide, no se ejecuta.
+- **I9. Ejecución única.** Una aprobación pasa de `pendiente` a `ejecutando` con un `UPDATE … WHERE estado='pendiente'`;
+  solo quien obtiene `rowcount == 1` ejecuta.
+- **I10. Presupuesto atómico.** Los créditos se reservan antes de llamar al conector con un solo `UPDATE` condicional,
+  y se devuelven si el conector falla.
+- **I11. Todo queda en la cadena.** Autorización, solicitud y decisión de aprobación (con aprobador), ejecución
+  (con hash del resultado) y bloqueos quedan en el mismo registro encadenado.
+- **I12. Admin separado del agente.** `/v1/admin/*` exige siempre `X-Admin-Token`. Si no hay uno configurado,
+  se genera al iniciar y se muestra solo en la consola del servidor.
+
+---
+
+## 3. Formato de policy (`policies/policy.yaml`)
+
+Reemplaza a `canopy.yaml` y a los límites `max` de `agents.yaml`. `agents.yaml` queda solo con identidad,
+token y presupuesto.
+
+```yaml
+format_version: 1
+policy_id: aduana-demo
+version: 1
+
+# I7: toda tool evaluable se declara aqui
+actions:
+  - croma.cmf_sanctions_search
+  - croma.leychile_norms_search
+  - croma.pjud_supreme_court_rulings_search
+  - web.fetch_page
+  - payments.approve_credit_line
+
+rules:
+  # --- deny ---
+  - id: deny-injection-args
+    action: [croma.cmf_sanctions_search, croma.leychile_norms_search]
+    effect: deny
+    params:
+      - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
+
+  - id: deny-credit-over-limit
+    action: payments.approve_credit_line
+    effect: deny
+    params:
+      - {field: monto_uf, op: gt, value: 5000}
+
+  # --- require_approval ---
+  - id: approve-any-credit-line
+    action: payments.approve_credit_line
+    effect: require_approval
+
+  # --- allow (por agente) ---
+  - id: allow-fintech-research
+    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, web.fetch_page]
+    agents: [fintech_01]
+    effect: allow
+
+  - id: allow-fintech-credit
+    action: payments.approve_credit_line
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: monto_uf, op: lte, value: 5000}
+
+  - id: allow-legal
+    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    agents: [legal_02]
+    effect: allow
+
+  - id: allow-externo
+    action: croma.cmf_sanctions_search
+    agents: [externo_15]
+    effect: allow
+```
+
+Con este archivo, `deny-credit-over-limit` aplica aunque `monto_uf` falte o venga como texto (I3),
+y `approve-any-credit-line` aplica siempre, así que una línea de crédito nunca sale sin un humano.
+
+### Campos de una regla
+
+| Campo | Obligatorio | Significado |
+|---|---|---|
+| `id` | sí | Único; queda en la decisión y en la cadena |
+| `action` | sí | Una tool o lista; cada una debe estar en `actions` |
+| `effect` | sí | `allow`, `require_approval` o `deny` |
+| `agents` | no | Lista de ids. En `allow` restringe a quién aplica. En `deny`/`require_approval` se ignora para no dejar escapar a un agente no listado (igual que `required_capability` en PRÆTORE) |
+| `params` | no | Condiciones sobre los argumentos, todas en AND |
+
+### Operadores
+
+| `op` | Tipo esperado | Calza si |
+|---|---|---|
+| `eq` | cualquiera | valor igual |
+| `one_of` | cualquiera | valor en la lista |
+| `prefix` | string | empieza con `value` |
+| `gt`, `gte`, `lt`, `lte` | número (no bool) | comparación numérica |
+| `matches` | string | `re.search(value, normalizado)` sobre el string completo |
+| `exists` | — | el campo está presente (nunca es desconocido) |
+
+Resultado de cada condición: `True`, `False` o `UNKNOWN` (campo ausente o tipo incompatible).
+Una regla calza si ninguna condición es `False` **y**:
+- `allow`: ninguna es `UNKNOWN`;
+- `deny` / `require_approval`: `UNKNOWN` cuenta como calce.
+
+La policy se valida al cargar: ids únicos, `action` declarada, `op` conocido, regex compilable y de
+largo ≤ 512. Si algo falla, el servidor no arranca.
+
+`policy_digest = sha256(JSON canónico de la policy)`; va en cada decisión y en cada entrada de la cadena.
+
+---
+
+## 4. Interfaz
+
+`core.py` sigue siendo dueño del pipeline. El motor expone tres cosas:
+
+```python
+# engine/src/aduana/motor/policy.py
+class Policy:
+    @classmethod
+    def load(cls, path: Path) -> "Policy": ...
+    digest: str
+
+# engine/src/aduana/motor/engine.py
+@dataclass(frozen=True)
+class Decision:
+    decision: Literal["ALLOW", "REQUIRE_APPROVAL", "DENY"]
+    rule_id: str            # regla que decidió, o "guard:<nombre>" / "default_deny"
+    reason: str             # legible, en español
+    action_digest: str      # sha256(canónico(agent_id, tool, args_normalizados, policy_digest))
+    authorization_id: str   # entry_hash de la entrada "authorize" en la cadena
+
+class Engine:
+    def __init__(self, policy: Policy, journal: "Journal", schemas: dict[str, dict]): ...
+    def evaluate(self, agent_id: str, tool: str, args: dict) -> Decision: ...
+    # evaluate() aplica I4-I7, evalúa reglas (I1-I3) y escribe la entrada "authorize"
+
+# engine/src/aduana/motor/journal.py
+class Journal:
+    def __init__(self, path: Path, signing_key: Path | None = None): ...
+    def append(self, event: str, **fields) -> str: ...      # devuelve entry_hash
+    def entries(self) -> Iterator[dict]: ...
+    def verify(self) -> tuple[bool, int | None]: ...        # (ok, seq donde se rompe)
+```
+
+`core.py` cambia así:
+- `_canopy(...)` → `self.engine.evaluate(agent.id, tool_id, args)`.
+- Los bloqueos sintéticos (`aduana.default_deny`, `aduana.budget_exceeded`, etc.) dejan de pasar por el motor:
+  se escriben directo con `journal.append("blocked", layer=..., reason=...)`.
+- `self.audit` → `self.journal`; `integrity()` usa `journal.verify()`.
+- La lista blanca y los `max` de `agents.yaml` desaparecen: ahora los cubren las reglas `allow` y `deny`.
+
+---
+
+## 5. Cadena de evidencia (`data/audit.log`)
+
+JSONL append-only. Cada línea:
+
+```json
+{"seq": 7, "ts": "2026-12-06T03:10:22Z", "event": "approval_decided",
+ "agent": "fintech_01", "tool": "payments.approve_credit_line",
+ "action_digest": "…", "decision": "ALLOW", "rule_id": "approve-any-credit-line",
+ "reason": "Aprobado por jefe_compliance", "approver": "jefe_compliance",
+ "result_hash": null, "policy_digest": "…", "trace_id": "…",
+ "prev_hash": "…", "entry_hash": "…", "sig": "…"}
+```
+
+- `entry_hash = sha256(prev_hash + JSON canónico de la entrada sin entry_hash ni sig)`.
+- JSON canónico: `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`.
+- `decision` usa `"ALLOW" | "REQUIRE_APPROVAL" | "DENY"` en mayúsculas (la prueba de adulteración existente depende de eso).
+- Los argumentos no se guardan en claro: solo `action_digest` (los argumentos pueden traer datos personales).
+
+| `event` | Cuándo | Campos extra |
+|---|---|---|
+| `authorize` | Cada `evaluate()` | `decision`, `rule_id` |
+| `approval_requested` | Se crea una aprobación | `approval_id` |
+| `approval_decided` | Alguien aprueba o rechaza | `approval_id`, `approver`, `decision` |
+| `executed` | El conector respondió | `result_hash`, `cost`, `cache_hit` |
+| `blocked` | Bloqueo fuera del motor (revocado, presupuesto, injection en la respuesta, error del conector) | `layer`, `reason` |
+
+**Firma (si hay tiempo):** clave Ed25519 en `data/aduana_ed25519` (se crea al iniciar), `sig = sign(entry_hash)`
+en base64. `/v1/admin/evidence` incluye la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba
+cadena y firmas sin acceso al servidor. Dependencia: `cryptography`.
+
+---
+
+## 6. Plan de migración sin riesgo
+
+1. Crear `aduana/motor/` sin tocar `core.py`. Pruebas unitarias del motor aparte.
+2. Variable `ADUANA_ENGINE=v2|canopy` (por defecto `canopy`) para elegir motor en `core.py`.
+3. Cuando con `ADUANA_ENGINE=v2` pasen `test_demo_plays.py` y `test_ataques.py` completos: por defecto `v2`.
+4. Quitar `canopy-runtime` de `pyproject.toml`, borrar `canopy.yaml` y la variable.
+5. Congelar el motor a las 12:00.
+
+---
+
+## 7. Cronograma hasta las 14:00
+
+| Hora | Bloque | Pruebas que deben pasar |
+|---|---|---|
+| 22:00 – 00:30 | `Policy` + operadores + semántica v2 + normalización + guards (I1–I7) | ataques 1–6, 13 |
+| 00:30 – 02:00 | `Journal` + aprobación atada + ejecución única + presupuesto atómico (I8–I11) | ataques 7–11 |
+| 02:00 – 08:30 | Dormir | |
+| 08:30 – 10:00 | Admin token (I12) + firma Ed25519 + `aduana-verify` | ataque 12 |
+| 10:00 – 12:00 | Panel conectado al motor Python, quitar Canopy | todo verde |
+| 12:00 – 13:00 | Congelar; ensayar las jugadas del demo dos veces | |
+| 13:00 – 14:00 | Margen | |

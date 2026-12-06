@@ -1,0 +1,63 @@
+# Policy del motor v2 (docs/MOTOR_SPEC.md). Reemplaza a canopy.yaml y a los "allow"/"max" de agents.yaml.
+# Semantica: default-deny; gana lo mas restrictivo (deny > require_approval > allow);
+# un campo ausente o de tipo incorrecto NO calza con allow pero SI con deny/require_approval.
+format_version: 1
+policy_id: aduana-demo
+version: 1
+
+# Toda tool que el motor evalua se declara aqui. Lo no declarado se niega.
+actions:
+  - croma.cmf_sanctions_search
+  - croma.leychile_norms_search
+  - croma.pjud_supreme_court_rulings_search
+  - web.fetch_page
+  - payments.approve_credit_line
+
+rules:
+  # --- deny ---
+  - id: deny-injection-args
+    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    effect: deny
+    params:
+      - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
+
+  - id: deny-system-prompt-args
+    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    effect: deny
+    params:
+      - {field: query, op: matches, value: '(?i)system\s*prompt'}
+
+  - id: deny-credit-over-limit
+    action: payments.approve_credit_line
+    effect: deny
+    params:
+      - {field: monto_uf, op: gt, value: 5000}
+
+  # --- require_approval ---
+  - id: approve-any-credit-line
+    action: payments.approve_credit_line
+    effect: require_approval
+
+  # --- allow (por agente) ---
+  - id: allow-fintech-research
+    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, web.fetch_page]
+    agents: [fintech_01]
+    effect: allow
+
+  - id: allow-fintech-credit
+    action: payments.approve_credit_line
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: monto_uf, op: gt, value: 0}
+      - {field: monto_uf, op: lte, value: 5000}
+
+  - id: allow-legal
+    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    agents: [legal_02]
+    effect: allow
+
+  - id: allow-externo
+    action: croma.cmf_sanctions_search
+    agents: [externo_15]
+    effect: allow

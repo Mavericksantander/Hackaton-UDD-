@@ -1,29 +1,18 @@
-# Agentes de la demo y lo que PUEDEN llamar (lista blanca = default-deny).
-# Canopy no es default-deny: todo lo que no figure aqui se bloquea antes de llegar a Canopy.
+# Agentes de la demo: identidad, token y presupuesto.
+# Los permisos (que tools puede usar cada uno y con que limites) viven en policies/policy.yaml.
 # Los tokens son de demo. En produccion se emiten por agente y solo se guarda su hash.
 agents:
   - id: fintech_01
     name: Agente Riesgo y Compliance
     token: aduana_fintech_01
     budget: 120
-    allow:
-      - croma.cmf_sanctions_search
-      - croma.leychile_norms_search
-      - web.fetch_page
-      - tool: payments.approve_credit_line
-        max: { field: monto_uf, value: 5000 }
 
   - id: legal_02
     name: Agente Juridico Corporativo
     token: aduana_legal_02
     budget: 80
-    allow:
-      - croma.leychile_norms_search
-      - croma.pjud_supreme_court_rulings_search
 
   - id: externo_15
     name: Agente Externo Consultora
     token: aduana_externo_15
     budget: 15
-    allow:
-      - croma.cmf_sanctions_search

@@ -1,7 +1,7 @@
 # Motor de la Aduana (Python)
 
-Gateway **MCP** + firewall por acción + bóveda + caché/presupuesto + caja negra verificable, sobre
-[`canopy-runtime`](https://pypi.org/project/canopy-runtime/) (Apache 2.0). Diseño: `../docs/STACK-2.md`.
+Gateway **MCP** + firewall por acción + bóveda + caché/presupuesto + caja negra verificable, con motor de
+decisión propio (`src/aduana/motor/`). Diseño: `../docs/STACK-2.md`. Especificación del motor: `../docs/MOTOR_SPEC.md`.
 
 > El agente nunca tiene las llaves. La aduana sí. Es autorización, no sandboxing: controlamos lo que pasa por la aduana.
 
@@ -10,7 +10,7 @@ Gateway **MCP** + firewall por acción + bóveda + caché/presupuesto + caja neg
 ```bash
 cd engine
 uv sync
-uv run pytest                      # 10 pruebas: las 3 jugadas + seguridad
+uv run pytest                      # 23 pruebas: las 3 jugadas, seguridad y 13 ataques
 uv run python scripts/demo_events.py   # respaldo de la demo sin IA
 ADUANA_OFFLINE=1 uv run aduana     # servidor en http://127.0.0.1:8000
 ```
@@ -36,8 +36,9 @@ Cada agente **solo ve** las tools que su política le permite. Más: `aduana_who
 Prueba por script: `uv run python scripts/mcp_smoke.py http://127.0.0.1:8000/mcp aduana_fintech_01`.
 
 ## Pipeline (`src/aduana/core.py`)
-token → revocado? → **default-deny** → límite por argumento → **Canopy** (`policies/canopy.yaml`) →
-aprobación humana (pausa real) → **caché**/presupuesto → conector (llave de la bóveda) → **filtro anti-injection** → caja negra.
+token → revocado? → **motor v2** (acción declarada → tamaño → schema estricto → reglas de `policies/policy.yaml`:
+default-deny, gana lo más restrictivo, lo desconocido falla cerrado) → aprobación humana (pausa real, atada a la acción,
+ejecución única) → **caché**/presupuesto atómico → conector (llave de la bóveda) → **filtro anti-injection** → caja negra.
 
 ## Qué hay dónde
 | Módulo | Rol |
@@ -45,14 +46,17 @@ aprobación humana (pausa real) → **caché**/presupuesto → conector (llave d
 | `gateway_mcp.py` | Servidor MCP `/mcp`, auth por token |
 | `app.py` | FastAPI: `/v1/execute`, `/v1/admin/*` (panel, SSE en `/v1/admin/stream`) |
 | `core.py` | Pipeline y aprobaciones |
-| `registry.py`, `policies/agents.yaml` | Agentes, tokens (hash), permisos |
+| `motor/` | Motor v2: `policy.py` (reglas), `engine.py` (decisión y guards), `journal.py` (cadena de evidencia) |
+| `policies/policy.yaml` | Permisos y límites por agente y tool |
+| `registry.py`, `policies/agents.yaml` | Agentes, tokens (hash), presupuesto |
 | `vault.py`, `connectors/` | Llaves de terceros y proxies (Croma, web, pagos simulados) |
 | `injection_filter.py` | Heurísticas anti-injection (regex; no es infalible) |
 | `store.py` | SQLite: eventos, caché, presupuesto, aprobaciones |
 | `schemas.py` | **Contrato del evento** que consume el panel |
 
 ## Para iterar
-- Reglas nuevas: `policies/canopy.yaml` (valida con `uv run canopy-lint-policy policies/canopy.yaml`) y `policies/agents.yaml`.
-- Verificar la caja negra: `uv run canopy-verify data/audit.log`.
-- Pendientes conocidos: confirmar con mentores el uso de Canopy y los endpoints de Croma; panel React; claves ECDSA por agente;
-  `/v1/admin/*` es público salvo que definas `ADUANA_ADMIN_TOKEN`; el filtro anti-injection es por patrones.
+- Reglas nuevas: `policies/policy.yaml`. Se valida al arrancar: si tiene un error, el servidor no inicia.
+- Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`).
+- `/v1/admin/*` exige siempre `X-Admin-Token`. Si no defines `ADUANA_ADMIN_TOKEN`, se genera uno y se muestra en la consola.
+- Pendientes conocidos: confirmar los endpoints de Croma; panel React; firma Ed25519 de la cadena; el filtro
+  anti-injection es por patrones.
