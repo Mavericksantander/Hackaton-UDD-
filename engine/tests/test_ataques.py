@@ -90,10 +90,10 @@ async def test_13_argumentos_gigantes_se_niegan_no_se_truncan(aduana):
 
 async def test_07_presupuesto_atomico_con_llamadas_simultaneas(aduana):
     spy(aduana, "croma", delay=0.2)
-    e = agent(aduana, "externo_15")  # tope 15, cada consulta cuesta 10
-    outs = await asyncio.gather(*[aduana.execute(e, "croma.cmf_sanctions_search", {"query": f"q{i}"}) for i in range(3)])
-    assert [o.status for o in outs].count("ok") == 1
-    assert aduana.store.budget("externo_15")["gastados"] <= 15
+    e = agent(aduana, "externo_15")  # tope 3, cada consulta cuesta 1
+    outs = await asyncio.gather(*[aduana.execute(e, "croma.cmf_sanctions_search", {"query": f"q{i}"}) for i in range(6)])
+    assert [o.status for o in outs].count("ok") == 3
+    assert aduana.store.budget("externo_15")["gastados"] <= 3
 
 
 async def test_08_aprobacion_se_ejecuta_una_sola_vez(aduana):
@@ -186,8 +186,8 @@ async def test_15_el_conector_recibe_lo_que_se_evaluo(aduana):
     conn.call = wrapped
     out = await aduana.execute(agent(aduana, "fintech_01"), "croma.cmf_sanctions_search", {"query": "ban​co x"})
     assert out.status == "ok"
-    assert calls == [{"query": "banco x"}]
-    assert aduana.events_last()["args"] == {"query": "banco x"}
+    assert calls == [{"per_page": 3, "query": "banco x"}]  # per_page: valor por defecto que pone la aduana
+    assert aduana.events_last()["args"] == {"per_page": 3, "query": "banco x"}
 
 
 async def test_16_ejecutar_argumentos_sin_evaluar_no_es_posible(aduana):

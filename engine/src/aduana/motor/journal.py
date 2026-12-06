@@ -131,6 +131,12 @@ class Journal:
             self._index(entry)
             return entry["entry_hash"]
 
+    def reset(self) -> None:
+        """Solo demo: empieza una cadena nueva (el archivo anterior se borra). La llave de firma se conserva."""
+        with self._lock:
+            self.path.write_text("", encoding="utf-8")
+            self._seq, self._last, self._requested = 0, GENESIS, {}
+
     def entries(self) -> Iterator[dict[str, Any]]:
         return read_entries(self.path)
 

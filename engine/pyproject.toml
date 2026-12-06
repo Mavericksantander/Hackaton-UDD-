@@ -11,6 +11,8 @@ dependencies = [
   "pyyaml>=6",
   "pydantic>=2.7",
   "cryptography>=43",
+  "python-dotenv>=1",
+  "pyotp>=2.12.4",
 ]
 
 [dependency-groups]

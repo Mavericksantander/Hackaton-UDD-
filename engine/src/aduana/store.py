@@ -24,12 +24,16 @@ CREATE TABLE IF NOT EXISTS aprobaciones (
   id TEXT PRIMARY KEY, agente TEXT, herramienta TEXT, args TEXT, trace_id TEXT, authorization_id TEXT,
   estado TEXT, aprobador TEXT, creada TEXT, resuelta TEXT, resultado TEXT, action_digest TEXT);
 CREATE TABLE IF NOT EXISTS revocados (agente TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS usuarios (email TEXT PRIMARY KEY, totp_secret TEXT, enrolled INTEGER DEFAULT 0,
+  last_login_step INTEGER DEFAULT 0, last_stepup_step INTEGER DEFAULT 0, backup TEXT);
+CREATE TABLE IF NOT EXISTS sesiones (sid_hash TEXT PRIMARY KEY, email TEXT, expira REAL);
+CREATE TABLE IF NOT EXISTS invitaciones (token_hash TEXT PRIMARY KEY, email TEXT, expira REAL);
 """
 
 
 # Estados de una aprobación y sus únicas transiciones (statechart en docs/MOTOR_SPEC.md, sección 5b).
 TRANSITIONS: dict[str, frozenset[str]] = {
-    "pendiente": frozenset({"ejecutando", "invalidada"}),
+    "pendiente": frozenset({"ejecutando", "invalidada", "vencida"}),  # vencida: nadie decidio a tiempo
     "ejecutando": frozenset({"aprobado", "rechazado", "invalidada"}),
 }
 
@@ -58,6 +62,12 @@ class Store:
             cur = self._db.execute(sql, params)
             self._db.commit()
             return cur.rowcount
+
+    def reset_all(self) -> None:
+        """Solo demo: deja eventos, cache, aprobaciones, revocaciones y presupuesto como nuevos (no toca usuarios)."""
+        for t in ("eventos", "cache", "aprobaciones", "revocados"):
+            self._q(f"DELETE FROM {t}")
+        self._q("UPDATE presupuesto SET gastados=0, ahorrados=0")
 
     # --- eventos ---
     def add_event(self, e: TraceEvent) -> None:
@@ -165,6 +175,10 @@ class Store:
         rows = self._q("SELECT id FROM aprobaciones" + (" WHERE estado=?" if estado else "") + " ORDER BY creada DESC",
                        (estado,) if estado else ())
         return [self.approval(r["id"]) for r in rows]  # type: ignore[misc]
+
+    def expire_approval(self, id: str, resuelta: str, resultado: dict) -> bool:
+        """Nadie decidio a tiempo: pendiente -> vencida (solo si seguia pendiente)."""
+        return self._move(id, "pendiente", "vencida", "sistema", resuelta, resultado)
 
     def resolve_approval(self, id: str, estado: str, aprobador: str, resuelta: str, resultado: dict | None) -> bool:
         """Cierra una aprobación que esta llamada ya tomó con claim_approval."""

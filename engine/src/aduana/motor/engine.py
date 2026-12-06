@@ -1,6 +1,7 @@
 """Motor de decisión: guards (I4-I7) -> reglas (I1-I3) -> entrada 'authorize' en la cadena."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -53,13 +54,35 @@ def validate_schema(schema: dict[str, Any], args: dict[str, Any]) -> str | None:
         if extra:
             return f"campos no permitidos: {', '.join(extra)}"
     for name, value in args.items():
-        expected = (props.get(name) or {}).get("type")
+        spec = props.get(name) or {}
+        expected = spec.get("type")
         if not expected:
             continue
         types = _JSON_TYPES.get(expected, ())
         bad_bool = isinstance(value, bool) and expected in ("number", "integer")
         if bad_bool or not isinstance(value, types):
             return f"'{name}' debe ser {expected}"
+        if problem := _check_constraints(name, spec, value):
+            return problem
+    return None
+
+
+def _check_constraints(name: str, spec: dict[str, Any], value: Any) -> str | None:
+    """Restricciones de JSON Schema que traen las tools reales (p. ej. Croma): enum, rangos, largo y patron."""
+    if "enum" in spec and value not in spec["enum"]:
+        return f"'{name}' debe ser uno de {spec['enum']}"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in spec and value < spec["minimum"]:
+            return f"'{name}' no puede ser menor que {spec['minimum']}"
+        if "maximum" in spec and value > spec["maximum"]:
+            return f"'{name}' no puede ser mayor que {spec['maximum']}"
+    if isinstance(value, str):
+        if "maxLength" in spec and len(value) > spec["maxLength"]:
+            return f"'{name}' supera el maximo de {spec['maxLength']} caracteres"
+        if "minLength" in spec and len(value) < spec["minLength"]:
+            return f"'{name}' es mas corto que {spec['minLength']} caracteres"
+        if "pattern" in spec and not re.search(spec["pattern"], value):
+            return f"'{name}' no cumple el formato esperado"
     return None
 
 

@@ -43,4 +43,19 @@ class ExecuteRequest(BaseModel):
 
 class DecideRequest(BaseModel):
     decision: Literal["approve", "reject"]
-    approver: str = "panel"
+    approver: str = "panel"  # solo lo respeta la credencial de servicio; con sesion firma el nombre de la persona
+    code: str | None = None  # codigo TOTP fresco (step-up) para aprobar
+
+
+class StartRequest(BaseModel):
+    email: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    code: str
+
+
+class EnrollConfirmRequest(BaseModel):
+    token: str
+    code: str

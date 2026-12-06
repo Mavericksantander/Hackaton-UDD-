@@ -1,4 +1,4 @@
-# Policy del motor v2 (docs/MOTOR_SPEC.md). Reemplaza a canopy.yaml y a los "allow"/"max" de agents.yaml.
+# Policy del motor v2 (docs/MOTOR_SPEC.md). Los permisos viven aqui; agents.yaml solo lleva identidad, token y presupuesto.
 # Semantica: default-deny; gana lo mas restrictivo (deny > require_approval > allow);
 # un campo ausente o de tipo incorrecto NO calza con allow pero SI con deny/require_approval.
 format_version: 1
@@ -8,21 +8,25 @@ version: 1
 # Toda tool que el motor evalua se declara aqui. Lo no declarado se niega.
 actions:
   - croma.cmf_sanctions_search
+  - croma.cmf_sanction
+  - croma.cmf_regulations_search
   - croma.leychile_norms_search
   - croma.pjud_supreme_court_rulings_search
+  - croma.contraloria_cl_dictamenes_search
+  - croma.sii_oficios_search
   - web.fetch_page
   - payments.approve_credit_line
 
 rules:
   # --- deny ---
   - id: deny-injection-args
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
 
   - id: deny-system-prompt-args
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)system\s*prompt'}
@@ -40,9 +44,17 @@ rules:
 
   # --- allow (por agente) ---
   - id: allow-fintech-research
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, web.fetch_page]
+    action: [croma.cmf_sanctions_search, croma.cmf_sanction, croma.cmf_regulations_search, croma.leychile_norms_search]
     agents: [fintech_01]
     effect: allow
+
+  # Lista blanca de dominios: evita usar la URL como canal de exfiltracion.
+  - id: allow-fintech-web
+    action: web.fetch_page
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: matches, value: '^https?://([a-z0-9-]+\.)*(demo\.local|github\.io|githubusercontent\.com|cmfchile\.cl|bcentral\.cl|leychile\.cl)(:\d+)?(/|$)'}
 
   - id: allow-fintech-credit
     action: payments.approve_credit_line
@@ -53,7 +65,7 @@ rules:
       - {field: monto_uf, op: lte, value: 5000}
 
   - id: allow-legal
-    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search]
     agents: [legal_02]
     effect: allow
 
