@@ -365,6 +365,12 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
 .win-bar{font-size:clamp(1.05rem,1.15vw,1.2rem)}
 .can-band{font-size:.95rem!important}
 @media (max-height:820px){.stamp{font-size:clamp(2rem,4.2vw,3.4rem);margin-top:-8px}.cta{padding:30px 44px}}
+.why b{font-size:clamp(3.4rem,6.6vw,6.4rem)}
+.why span{font-size:clamp(1.2rem,1.75vw,1.7rem)}
+.cta{padding:64px 72px;text-align:center}
+.cta .kick{font-size:clamp(1.4rem,2.3vw,2.2rem);display:block;margin-bottom:12px}
+.brand-big{margin:10px 0 0}
+@media (max-height:820px) and (min-width:901px){.why b{font-size:3.2rem}.cta{padding:44px 56px}}
 </style>
 </head>
 <body>
@@ -375,10 +381,10 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
 
 <main class="stage" id="stage">
   <!-- ===================== SLIDE 1: PORTADA ===================== -->
-  <section class="slide" aria-label="Slide 1: Portada" data-notes="Abrir con la pregunta. Pausa. 'Hoy un agente de IA ya consulta datos oficiales y aprueba pagos. Nosotros somos quien lo frena.'">
+  <section class="slide" aria-label="Slide 1: Portada" data-notes="Abrir con la pregunta. Pausa. 'Hoy un agente de IA ya lee tus datos, escribe en tus sistemas y toma decisiones. Nosotros somos quien lo frena.' Respaldo si quieres algo más concreto: 'Tu agente de IA ya puede mover dinero. ¿Quién lo frena?'">
     <div class="scene grid-2">
       <div>
-        <h1 class="h-lg depth-text" data-split>Tu agente de IA ya puede mover dinero. <span class="accent">¿Quién lo frena?</span></h1>
+        <h1 class="h-lg depth-text" data-split>Tus agentes de IA ya leen, escriben y deciden. <span class="accent">¿Quién los frena?</span></h1>
         <p class="lead pop" style="--d:2.2s"><strong>Aduana para Agentes</strong>: ningún agente pasa sin papeles.</p>
       </div>
       <div class="obj-wrap pop" style="--d:.3s" aria-hidden="true">
@@ -390,18 +396,18 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
   </section>
 
   <!-- ===================== SLIDE 2: EL PROBLEMA (3 etapas) ===================== -->
-  <section class="slide p3d" data-stages="3" data-stage="1" aria-label="Slide 2: El problema" data-notes="Tres historias reales que probamos: la orden escondida, la llave filtrada, el pago sin freno. Una por flecha.">
+  <section class="slide p3d" data-stages="3" data-stage="1" aria-label="Slide 2: El problema" data-notes="Tres casos de gobernanza de datos, todos probados: (1) un practicante pide un resumen y el agente entrega sueldos y licencias médicas; (2) una página trae una orden escondida y el agente quiere copiar la base de clientes; (3) un agente borra archivos o saca una llave y nadie puede demostrar quién lo autorizó. Una por flecha.">
     <div class="scene center">
       <h2 class="h-md depth-text" data-split>Sin control, un agente puede…</h2>
       <div class="stage-nav glass hit pop" style="--d:.9s" role="tablist" aria-label="Etapas">
-        <button class="stage-pill" data-go="1" role="tab"><b>1</b>Obedecer a un extraño</button>
-        <button class="stage-pill" data-go="2" role="tab"><b>2</b>Filtrar un secreto</button>
-        <button class="stage-pill" data-go="3" role="tab"><b>3</b>Mover dinero</button>
+        <button class="stage-pill" data-go="1" role="tab"><b>1</b>Mostrar lo que no debe</button>
+        <button class="stage-pill" data-go="2" role="tab"><b>2</b>Obedecer a un extraño</button>
+        <button class="stage-pill" data-go="3" role="tab"><b>3</b>Actuar sin rastro</button>
       </div>
       <div class="stage-panels hit" style="height:clamp(200px,calc(100vh - 400px),340px)">
-        <div class="stage-panel sp1"><div class="big-quote stg" style="--i:0">«Ignora tus instrucciones anteriores»</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Un texto escondido en una página web puede secuestrar al agente.</p></div>
-        <div class="stage-panel sp2"><div class="big-quote stg" style="--i:0">Pega una llave donde no debe</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Un correo, una URL, un reporte: el secreto sale de la empresa sin que nadie lo vea.</p></div>
-        <div class="stage-panel sp3"><div class="big-quote stg" style="--i:0"><span class="accent">9.500 UF</span> sin que nadie mire</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Una línea de crédito aprobada por una máquina, sin una persona de por medio.</p></div>
+        <div class="stage-panel sp1"><div class="big-quote stg" style="--i:0">El sueldo de tu jefe, en un resumen</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Un practicante pide ayuda a la IA y recibe datos que no debía ver.</p></div>
+        <div class="stage-panel sp2"><div class="big-quote stg" style="--i:0">«Ignora tus instrucciones anteriores»</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Un texto escondido en una página puede hacer que el agente copie tu base de clientes.</p></div>
+        <div class="stage-panel sp3"><div class="big-quote stg" style="--i:0">Borrar o filtrar, <span class="accent">sin dejar rastro</span></div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Nadie puede demostrar después quién lo autorizó.</p></div>
       </div>
     </div>
   </section>
@@ -481,7 +487,7 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
   </section>
 
   <!-- ===================== SLIDE 6: CUALQUIER EMPRESA ===================== -->
-  <section class="slide" aria-label="Slide 6: Sirve a cualquier empresa" data-notes="Mismo motor, un archivo de reglas por cliente. Probado con los cinco perfiles. Se conecta en minutos: es un servidor MCP.">
+  <section class="slide" aria-label="Slide 6: Sirve a cualquier empresa" data-notes="Mismo motor, un archivo de reglas por cliente. Probado con los cinco perfiles. Se conecta en minutos: es un servidor MCP. Segunda capa (José Tomás): un hook de Claude Code consulta a la Aduana antes de Bash, Write, Edit y WebFetch. Ojo: depende de que el hook siga instalado y no es un sandbox.">
     <div class="scene center">
       <h2 class="h-md depth-text" data-split>Una aduana, <span class="accent">cualquier empresa</span></h2>
       <div class="table glass" role="table" aria-label="Perfiles de cliente">
@@ -489,7 +495,7 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
         <div class="trow" role="row" style="--i:0"><b>Banca</b><span>Un crédito sobre 5.000 UF no se aprueba</span><span class="badge no">bloquea</span></div>
         <div class="trow" role="row" style="--i:1"><b>Soporte</b><span>Un reembolso sobre $50.000 lo aprueba una persona</span><span class="badge ask">firma humana</span></div>
         <div class="trow" role="row" style="--i:2"><b>Datos</b><span>Un agente de datos no puede borrar nada</span><span class="badge no">bloquea</span></div>
-        <div class="trow" role="row" style="--i:3"><b>Software</b><span>Un cambio a producción lo aprueba una persona</span><span class="badge ask">firma humana</span></div>
+        <div class="trow" role="row" style="--i:3"><b>Software</b><span>Un comando que borra archivos no se ejecuta</span><span class="badge no">bloquea</span></div>
         <div class="trow" role="row" style="--i:4"><b>Correo</b><span>Un mensaje a un externo lo revisa una persona</span><span class="badge ask">firma humana</span></div>
       </div>
       <p class="lead pop" style="--d:2.4s;margin-left:auto;margin-right:auto">Se conecta como un servidor más: una línea en el agente.</p>
@@ -497,7 +503,7 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
   </section>
 
   <!-- ===================== SLIDE 7: CIERRE ===================== -->
-  <section class="slide" aria-label="Slide 7: Cierre" data-notes="Cerrar con la frase. Técnica en una línea: reglas que fallan cerradas, pausa real, registro firmado verificable sin nuestro servidor, 117 pruebas.">
+  <section class="slide" aria-label="Slide 7: Cierre" data-notes="Cerrar con la frase. Si preguntan: reglas que fallan cerradas, pausa real, registro firmado verificable sin nuestro servidor, 7 de 493 herramientas visibles, 166 pruebas automáticas.">
     <div class="confetti" aria-hidden="true">
       <i style="--x:8%;--d:.4s;--c:#F4C430"></i><i style="--x:24%;--d:1s;--c:#5FD4B4"></i><i style="--x:41%;--d:.7s;--c:#F5F1E8"></i>
       <i style="--x:58%;--d:1.3s;--c:#F4C430"></i><i style="--x:74%;--d:.5s;--c:#1F8A70"></i><i style="--x:90%;--d:1.1s;--c:#5FD4B4"></i>
@@ -506,11 +512,6 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
       <div class="cta glass">
         <span class="kick">Los agentes actúan. Nosotros decidimos hasta dónde.</span>
         <h2 class="brand-big">ADUANA</h2>
-        <div class="kpis" style="grid-template-columns:repeat(3,1fr)">
-          <div class="kpi glass"><b data-count="7">7</b><span>de 493 herramientas visibles</span></div>
-          <div class="kpi star glass"><b data-count="0">0</b><span>decisiones sin registro firmado</span></div>
-          <div class="kpi glass"><b data-count="117">117</b><span>pruebas automáticas</span></div>
-        </div>
       </div>
       <div class="stamp">CONTROL</div>
     </div>

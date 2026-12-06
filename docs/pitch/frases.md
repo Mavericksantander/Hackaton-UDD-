@@ -16,3 +16,8 @@ El detector de órdenes ocultas y de secretos es por patrones: por eso hay varia
 
 ## Uso del archivo `aduana-pitch.html`
 `→`/`←` avanzan · `F` pantalla completa · `L` abre el panel en vivo · `N` muestra la nota del presentador.
+
+## Portada y cierre (v3)
+- Portada: «Tus agentes de IA ya leen, escriben y deciden. ¿Quién los frena?» (respaldo: «Tu agente de IA ya puede mover dinero. ¿Quién lo frena?»).
+- Cierre: «Los agentes actúan. Nosotros decidimos hasta dónde.» + ADUANA + CONTROL (sin tarjetas de cifras).
+- Casos de gobernanza: sueldo de un jefe en un resumen · orden escondida que copia la base de clientes · borrar o filtrar sin rastro.
