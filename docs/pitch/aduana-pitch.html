@@ -371,6 +371,13 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
 .cta .kick{font-size:clamp(1.4rem,2.3vw,2.2rem);display:block;margin-bottom:12px}
 .brand-big{margin:10px 0 0}
 @media (max-height:820px) and (min-width:901px){.why b{font-size:3.2rem}.cta{padding:44px 56px}}
+
+.logo3d{width:clamp(220px,19vw,380px);aspect-ratio:200/240;transform-style:preserve-3d;animation:logoFloat 6s ease-in-out infinite;filter:drop-shadow(0 24px 30px rgba(0,0,0,.45)) drop-shadow(0 0 28px rgba(95,212,180,.28))}
+@keyframes logoFloat{0%,100%{transform:translateY(0) rotateY(-14deg) rotateX(5deg) translateZ(60px)}50%{transform:translateY(-22px) rotateY(14deg) rotateX(-3deg) translateZ(110px)}}
+.sheen{animation:sheenMove 5s ease-in-out infinite}
+@keyframes sheenMove{0%,55%{transform:translateX(0) skewX(-18deg)}100%{transform:translateX(480px) skewX(-18deg)}}
+.orbit{width:clamp(340px,30vw,520px);height:clamp(340px,30vw,520px)}
+.floor-shadow{width:clamp(200px,17vw,320px)}
 </style>
 </head>
 <body>
@@ -389,7 +396,20 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
       </div>
       <div class="obj-wrap pop" style="--d:.3s" aria-hidden="true">
         <div class="orbit"><span></span><span></span></div>
-        <div class="can"><div class="can-body"><div class="can-label">ADUANA</div><div class="can-band">AGENTES</div></div><div class="can-top"></div><div class="can-bottom"></div></div>
+        <div class="logo3d"><svg viewBox="0 0 200 240" width="100%" height="100%" role="img" aria-label="Escudo Aduana">
+          <defs>
+            <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FE3C6"/><stop offset=".55" stop-color="#1F8A70"/><stop offset="1" stop-color="#0E4B3E"/></linearGradient>
+            <linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F8D85A"/><stop offset="1" stop-color="#E0A81C"/></linearGradient>
+            <linearGradient id="lg3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="rgba(255,255,255,0)"/><stop offset=".5" stop-color="rgba(255,255,255,.55)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></linearGradient>
+            <clipPath id="shieldClip"><path id="shieldP" d="M100 8 L180 38 V112 C180 168 144 208 100 232 C56 208 20 168 20 112 V38 Z"/></clipPath>
+          </defs>
+          <path d="M100 8 L180 38 V112 C180 168 144 208 100 232 C56 208 20 168 20 112 V38 Z" fill="url(#lg1)" stroke="#F5F1E8" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M100 24 L166 48 V110 C166 158 136 192 100 212 C64 192 34 158 34 110 V48 Z" fill="none" stroke="rgba(245,241,232,.45)" stroke-width="2"/>
+          <path fill="#12224A" fill-rule="evenodd" d="M100 54 L148 176 H125 L115 148 H85 L75 176 H52 Z M92 124 H108 L100 98 Z"/>
+          <rect x="30" y="126" width="140" height="18" rx="9" fill="url(#lg2)" stroke="#12224A" stroke-width="3"/>
+          <g stroke="#12224A" stroke-width="3" opacity=".55"><path d="M52 126 L62 144 M72 126 L82 144 M92 126 L102 144 M112 126 L122 144 M132 126 L142 144 M152 126 L162 144"/></g>
+          <g clip-path="url(#shieldClip)"><rect class="sheen" x="-80" y="0" width="60" height="240" fill="url(#lg3)" transform="skewX(-18)"/></g>
+        </svg></div>
         <div class="floor-shadow"></div>
       </div>
     </div>
