@@ -135,6 +135,21 @@ rules:
 Con este archivo, `deny-credit-over-limit` aplica aunque `monto_uf` falte o venga como texto (I3),
 y `approve-any-credit-line` aplica siempre, así que una línea de crédito nunca sale sin un humano.
 
+### Reglas compartidas (`include`)
+
+Un bloque de reglas que usan varias policies vive en un solo archivo (un fragmento) y cada policy lo incorpora:
+
+```yaml
+include:
+  - file: fragments/hook_claude_code.yaml   # ruta relativa a la policy que lo incluye
+    agents: [fintech_01]                    # a quien aplican las reglas allow del fragmento
+```
+
+- Un fragmento tiene solo `actions` y `rules`, y sus reglas no llevan `agents`: los pone cada `include`, que debe nombrar al menos uno. Las reglas `deny` y `require_approval` del fragmento aplican a todos.
+- Una acción se declara en un solo lugar: si está en la policy y en el fragmento, la policy no carga. Lo mismo con un `id` de regla repetido.
+- El `policy_digest` se calcula sobre la policy ya expandida. Cambiar un fragmento cambia el digest de toda policy que lo incluye, y con eso dejan de valer las aprobaciones pedidas con las reglas anteriores (I8).
+- Un fragmento no incluye a otro.
+
 ### Campos de una regla
 
 | Campo | Obligatorio | Significado |
@@ -142,6 +157,7 @@ y `approve-any-credit-line` aplica siempre, así que una línea de crédito nunc
 | `id` | sí | Único; queda en la decisión y en la cadena |
 | `action` | sí | Una tool o lista; cada una debe estar en `actions` |
 | `effect` | sí | `allow`, `require_approval` o `deny` |
+| `reason` | no | Frase para personas. Reemplaza en el panel y en la cadena a la descripción automática de las condiciones |
 | `agents` | no | Lista de ids que existen en `agents.yaml`. Solo se admite en reglas `allow`, donde restringe a quién aplica. Una regla `deny` o `require_approval` aplica siempre a todos, así que ponerle `agents` es un error de carga |
 | `params` | no | Condiciones sobre los argumentos, todas en AND |
 
@@ -333,12 +349,12 @@ La Aduana controla al agente por dos vías. Usan la misma policy, el mismo motor
 
 ### Acciones solo-autorizar
 
-`shell.exec {command, cwd}`, `fs.write {path}` y `web.fetch {url}` viven en el catálogo `local` (`connectors/local.py`) con `authorize_only=True`:
+`shell.exec {command, cwd}`, `fs.write {path}`, `fs.read {path}` y `web.fetch {url}` viven en el catálogo `local` (`connectors/local.py`) con `authorize_only=True`:
 
 - No se ofrecen por MCP y `/v1/execute` las rechaza con 403. `_run` lanza un error si alguien intenta ejecutarlas.
 - `/v1/authorize` recorre lo mismo que `execute` hasta la decisión: revocación, guards (tamaño, normalización, schema estricto), reglas, filtro de secretos en los argumentos, y la entrada `authorize` en la cadena.
 - `ALLOW` escribe `authorized_external`. `REQUIRE_APPROVAL` usa la cola normal de aprobaciones; al aprobar, `decide` escribe `approval_decided` y `authorized_external` y **no llama a `_run`**. Si nadie decide dentro de `ADUANA_HOOK_APPROVAL_TIMEOUT`, la solicitud pasa a `vencida` y ya no se puede aprobar: el agente recibió una negativa, y una aprobación tardía dejaría evidencia de un permiso que nadie usó.
-- **I5b también aquí.** `fs.write.path` se lleva a ruta absoluta y resuelta (`os.path.realpath`) antes de evaluar, y esa ruta resuelta es la que se evalúa, se guarda y se muestra. El hook la resuelve en la máquina del agente, que es la que conoce su directorio de trabajo y sus enlaces; el servidor repite la resolución y niega una ruta relativa en vez de adivinar contra qué directorio resolverla.
+- **I5b también aquí.** La ruta de `fs.write` y `fs.read` se lleva a ruta absoluta y resuelta (`os.path.realpath`) antes de evaluar, y esa ruta resuelta es la que se evalúa, se guarda y se muestra. El hook la resuelve en la máquina del agente, que es la que conoce su directorio de trabajo y sus enlaces; el servidor repite la resolución y niega una ruta relativa en vez de adivinar contra qué directorio resolverla.
 - A `/v1/authorize` se entra con el token del agente, nunca con la credencial de servicio.
 
 ### Lo que la capa 2 no garantiza
@@ -346,7 +362,7 @@ La Aduana controla al agente por dos vías. Usan la misma policy, el mismo motor
 1. **Se puede quitar.** Las reglas niegan que el agente escriba en `.claude/settings*.json`, `engine/hooks`, `engine/policies` y `engine/data`, por archivo y por shell. Pero un usuario con acceso a la máquina puede borrar el hook, y Claude Code admite otras fuentes de configuración. Para que el usuario no pueda quitarlo, el hook debe ir en la configuración administrada de la organización.
 2. **Las reglas de shell comparan texto.** `rm -rf` se niega; el mismo efecto escrito con variables, en base64, dentro de un script que el agente creó antes, o con otra herramienta (`find -delete`, `python -c`) no calza con el patrón. La lista de reglas frena lo evidente y deja rastro; no demuestra que algo sea imposible.
 3. **No es un sandbox.** Un comando permitido puede hacer más de lo que su texto sugiere. Si se necesita contención real, el agente debe correr en un contenedor o una VM sin acceso a los secretos, y la Aduana se suma a eso, no lo reemplaza.
-4. **Solo cubre lo que el hook traduce.** `Read`, `Grep`, `Glob` y los subagentes no se consultan por defecto. Leer un `.env` con `Read` no pasa por la Aduana; con `cat` sí.
+4. **Solo cubre lo que el hook traduce.** `Glob`, `WebSearch` y los subagentes no se consultan por defecto. `Read` y `Grep` sí, como `fs.read`, pero `Grep` se evalúa por el archivo o carpeta donde busca: una búsqueda sobre una carpeta permitida puede mostrar líneas de un `.env` que esté dentro.
 5. **Autorizar no es ejecutar.** `authorized_external` prueba que la Aduana dijo que sí a esa acción exacta (por su `action_digest`), no que el agente la haya ejecutado ni con qué resultado.
 6. **Si el servidor corre en otra máquina**, la resolución de rutas del servidor no ve los enlaces del agente y la protección depende de la que hace el hook.
 

@@ -273,9 +273,11 @@ class Aduana:
         d = self.engine.evaluate(agent.id, tool_id, args, trace_id)
         if d.decision == "DENY":
             self._record(agent, tool_id, d.args, "block", d.reason, _capa(d.rule_id), trace_id, d.authorization_id)
-            # Al agente solo se le nombra la regla. El panel y la cadena guardan el motivo completo; entregarle el
-            # patron exacto seria darle la receta para escribir el mismo comando de otra forma.
-            motivo = d.reason if _capa(d.rule_id) != "policy" else f"Regla {d.rule_id}."
+            # Al agente se le nombra la regla y su frase, nunca sus condiciones: entregarle el patron exacto seria
+            # darle la receta para escribir el mismo comando de otra forma. El detalle queda en el panel y la cadena.
+            motivo = d.reason
+            if _capa(d.rule_id) == "policy":
+                motivo = " ".join(filter(None, [f"Regla {d.rule_id}.", self.policy.reason_of(d.rule_id)]))
             return Outcome("blocked", "block", motivo, trace_id=trace_id, authorization_id=d.authorization_id)
         leak = self._screen_args(d.args)
         if leak:
