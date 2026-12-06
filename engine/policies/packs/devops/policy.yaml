@@ -1,0 +1,41 @@
+# Policy del perfil devops (DSL del motor v2: default-deny; deny > require_approval > allow).
+format_version: 1
+policy_id: aduana-devops
+version: 1
+
+actions:
+  - repo.list_pull_requests
+  - repo.get_pull_request
+  - repo.merge_pull_request
+  - cloud.terraform
+
+rules:
+  - id: deny-terraform-destroy
+    action: cloud.terraform
+    effect: deny
+    params:
+      - {field: action, op: matches, value: '(?i)destroy'}
+
+  - id: approve-merge-main
+    action: repo.merge_pull_request
+    effect: require_approval
+    params:
+      - {field: target, op: eq, value: main}
+
+  - id: approve-terraform-apply
+    action: cloud.terraform
+    effect: require_approval
+    params:
+      - {field: action, op: eq, value: apply}
+
+  - id: allow-ci-lectura
+    action: [repo.list_pull_requests, repo.get_pull_request, repo.merge_pull_request]
+    agents: [ci_agent]
+    effect: allow
+
+  - id: allow-ci-terraform
+    action: cloud.terraform
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: env, op: one_of, value: [dev, staging, prod]}

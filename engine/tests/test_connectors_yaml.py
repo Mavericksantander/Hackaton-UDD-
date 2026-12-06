@@ -6,7 +6,6 @@ import httpx
 import pytest
 import yaml
 
-from aduana import policy
 from aduana.config import Settings
 from aduana.connectors import generic
 from aduana.connectors.croma import definition_hash
@@ -25,28 +24,23 @@ def test_connectors_yaml_invalido_no_arranca(tmp_path):
 
 
 def test_permiso_a_herramienta_inexistente_no_arranca(tmp_path):
-    (tmp_path / "agents.yaml").write_text("agents:\n  - {id: a, name: A, token: t, budget: 1, allow: [nope.tool]}\n")
-    with pytest.raises(policy.PolicyError):
+    (tmp_path / "agents.yaml").write_text("agents:\n  - {id: a, name: A, token: t, budget: 1}\n")
+    (tmp_path / "policy.yaml").write_text(
+        "format_version: 1\nactions: [nope.tool]\nrules:\n  - {id: r, action: nope.tool, effect: allow, agents: [a]}\n")
+    with pytest.raises(RuntimeError, match="ningún conector"):
         Aduana(Settings(data_dir=tmp_path / "d", policy_dir=tmp_path))
 
 
-def test_regla_invalida_no_arranca():
-    with pytest.raises(policy.PolicyError):
-        policy.validate_constraints("a", "t", {"forbid": [{"field": "x", "regex": "("}]})
-    with pytest.raises(policy.PolicyError):
-        policy.validate_constraints("a", "t", {"approval": [{"field": "x", "op": "casi"}]})
-    with pytest.raises(policy.PolicyError):
-        policy.validate_constraints("a", "t", {"magia": 1})
-
-
-def test_aprobacion_falla_cerrado_y_forbid_normaliza():
-    cons = {"approval": [{"field": "monto", "op": "gt", "value": 10}]}
-    assert policy.needs_approval(cons, {"monto": 11}) and not policy.needs_approval(cons, {"monto": 10})
-    assert policy.needs_approval(cons, {}) and policy.needs_approval(cons, {"monto": "99"})  # ausente o tipo raro = pide
-    assert policy.needs_approval(cons, {"monto": True})
-    forb = {"forbid": [{"field": "sql", "regex": r"(?i)\bdrop\b"}]}
-    assert policy.violation(forb, {"sql": "ＤＲＯＰ TABLE x"})  # ancho completo
-    assert policy.violation(forb, {"sql": "dr​op table x"})  # caracter invisible
+async def test_el_deny_ve_lo_mismo_que_se_ejecuta_aunque_el_sql_venga_disfrazado(tmp_path):
+    ad = Aduana(Settings(data_dir=tmp_path, pack="datos"))
+    a = ad.registry.agents["analista_ia"]
+    for sql in ("ＤＲＯＰ TABLE x", "dr\u200bop table x", "SELECT 1; SELECT 2"):  # ancho completo, invisible, 2 sentencias
+        out = await ad.execute(a, "warehouse.run_query", {"sql": sql, "limit": 10}, wait=False)
+        assert out.status == "blocked", sql
+    for bad in (["DROP TABLE x"], {"q": "drop"}):  # un valor que no es texto no esquiva la regla
+        out = await ad.execute(a, "warehouse.run_query", {"sql": bad, "limit": 10}, wait=False)
+        assert out.status == "blocked"
+    assert (await ad.execute(a, "warehouse.run_query", {"sql": "SELECT 1", "limit": 10}, wait=False)).status == "ok"
 
 
 class FakeSession:
@@ -111,10 +105,3 @@ async def test_http_escapa_parametros_de_ruta(monkeypatch):
     await conn.call("inv", {"id": "../admin/x?y=1", "mes": "12"}, "k-123456789")
     assert seen["url"].startswith("https://erp.example/api/invoices/..%2Fadmin%2Fx%3Fy%3D1?") and "mes=12" in seen["url"]
     assert seen["auth"] == "Bearer k-123456789"
-
-
-def test_forbid_niega_valores_que_no_son_texto():
-    forb = {"forbid": [{"field": "sql", "regex": r"(?i)\bdrop\b"}]}
-    assert policy.violation(forb, {"sql": ["DROP TABLE x"]})
-    assert policy.violation(forb, {"sql": {"q": "drop"}})
-    assert policy.violation(forb, {"sql": "SELECT 1"}) is None

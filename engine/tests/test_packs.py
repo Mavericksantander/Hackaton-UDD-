@@ -29,5 +29,5 @@ async def test_jugadas_del_perfil(pack, tmp_path):
 @pytest.mark.parametrize("pack", PACKS)
 async def test_el_agente_solo_ve_lo_permitido(pack, tmp_path):
     ad = Aduana(Settings(data_dir=tmp_path, pack=pack))
-    exposed = {t for a in ad.registry.agents.values() for t in a.allow}
+    exposed = {t for a in ad.registry.agents.values() for t in ad.allowed_tools(a)}
     assert exposed < set(ad.catalog), "debe haber herramientas en los conectores que ningun agente puede usar"
