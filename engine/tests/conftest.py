@@ -13,3 +13,12 @@ def _nunca_gastar_creditos_reales(monkeypatch):
 @pytest.fixture
 def aduana(tmp_path):
     return Aduana(Settings(data_dir=tmp_path))
+
+
+@pytest.fixture(autouse=True)
+def _maquina_recien_encendida(monkeypatch):
+    """time.monotonic() cuenta desde el arranque de la maquina. Con el reloj cerca de cero, un "nunca verificado"
+    guardado como 0.0 parecia "recien verificado" y el pinning se saltaba: en una laptop con horas encendida no se ve."""
+    import time
+    real, t0 = time.monotonic, time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: real() - t0 + 5.0)

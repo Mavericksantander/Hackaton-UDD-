@@ -133,11 +133,11 @@ class CromaConnector:
     def __init__(self, offline: bool):
         self.offline = offline
         self.tools = build_tools()
-        self._pinned_at = 0.0
+        self._pinned_at: float | None = None  # None = nunca verificado; 0.0 se confundia con 'recien verificado' en una maquina recien encendida
 
     async def _verify_pins(self, session: ClientSession) -> None:
         """Si Croma cambio la definicion de una tool permitida, se bloquea (tool poisoning)."""
-        if time.monotonic() - self._pinned_at < PIN_TTL_S:
+        if self._pinned_at is not None and time.monotonic() - self._pinned_at < PIN_TTL_S:
             return
         lock = load_lock()["tools"]
         live = {t.name: t for t in (await session.list_tools()).tools}

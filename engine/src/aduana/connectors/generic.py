@@ -105,7 +105,7 @@ class McpProxyConnector:
         self.url, self.mock = cfg["url"], cfg.get("mock", {"simulated": True})
         self.lock_path = CATALOG_DIR / f"{self.name}.lock.json"
         self._over = {t["name"]: t for t in cfg["tools"]}
-        self._pinned_at = 0.0
+        self._pinned_at: float | None = None  # None = nunca verificado
         self.tools: list[ToolSpec] = []
         lock = self.lock()["tools"] if self.lock_path.exists() else {}
         for name, t in self._over.items():
@@ -129,7 +129,9 @@ class McpProxyConnector:
                 yield session
 
     async def _verify_pins(self, session: Any) -> None:
-        if time.monotonic() - self._pinned_at < PIN_TTL_S or not self.lock_path.exists():
+        if not self.lock_path.exists():
+            return
+        if self._pinned_at is not None and time.monotonic() - self._pinned_at < PIN_TTL_S:
             return
         lock = self.lock()["tools"]
         live = {t.name: t for t in (await session.list_tools()).tools}
