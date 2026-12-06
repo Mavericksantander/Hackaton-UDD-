@@ -317,6 +317,54 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
 @media (max-width:900px){.scene.sim{grid-template-columns:1fr}.win{height:300px}}
 
 .can-label{font-size:1.45rem!important;letter-spacing:.02em!important}
+
+/* ===== Legibilidad para pantalla grande ===== */
+.h-xl,.h-lg,.h-md{line-height:1.14;letter-spacing:-.01em}
+.depth-text{text-shadow:2px 2px 0 #17705b,4px 4px 0 #135c4b,8px 12px 22px rgba(0,0,0,.5)}
+.lead{font-size:clamp(1.25rem,1.9vw,1.85rem);line-height:1.5;max-width:42ch;margin-top:22px;opacity:.95}
+.kick{font-size:clamp(1.15rem,1.9vw,1.75rem);margin-top:18px}
+.cards-3{gap:22px}
+.card{padding:24px 26px}
+.card .ic{font-size:2.4rem}
+.card h4{font-size:clamp(1.2rem,1.8vw,1.6rem);margin-top:10px}
+.card p{font-size:clamp(1.05rem,1.45vw,1.35rem);line-height:1.5;margin-top:10px}
+.stage-pill{font-size:clamp(.95rem,1.2vw,1.15rem);padding:9px 18px 9px 9px}
+.stage-pill b{width:28px;height:28px}
+.node{font-size:clamp(1.15rem,1.7vw,1.6rem);padding:18px 28px}
+.arrow{font-size:2.2rem}
+.big-quote{margin-top:26px;line-height:1.15}
+.trow{padding:15px 12px;gap:22px}
+.trow b{font-size:clamp(1.1rem,1.5vw,1.4rem)}
+.trow span{font-size:clamp(1.05rem,1.4vw,1.3rem)}
+.trow.th{font-size:clamp(.9rem,1.1vw,1.05rem)}
+.badge{font-size:clamp(.95rem,1.2vw,1.15rem);padding:7px 16px}
+.kpi{padding:22px}.kpi span{font-size:clamp(1rem,1.3vw,1.2rem);margin-top:10px}
+.kpi b{font-size:clamp(2.4rem,4.4vw,4rem)}
+.live-btn{font-size:clamp(1.3rem,2vw,1.8rem);padding:20px 40px}
+.steps-line{font-size:clamp(1.05rem,1.5vw,1.4rem);gap:18px;margin-top:34px}
+.term{font-size:clamp(1rem,1.35vw,1.3rem);line-height:1.6;gap:12px;padding:22px 24px}
+.prow{font-size:clamp(1rem,1.3vw,1.25rem);padding:12px 16px}.prow b{font-size:clamp(.85rem,1.05vw,1rem)}
+.apr-card{font-size:clamp(.95rem,1.2vw,1.15rem);padding:14px 16px}
+.win-bar{font-size:clamp(.85rem,1.05vw,1rem)}
+.win{height:clamp(320px,calc(100vh - 250px),680px)}
+.sim-info{font-size:clamp(1rem,1.2vw,1.15rem)}
+.brand-tag{font-size:clamp(.9rem,1.1vw,1.05rem);opacity:.85}
+.hint{font-size:.95rem;opacity:.7}.team-sign{font-size:.9rem;opacity:.7}.count{font-size:1rem}
+.notes{font-size:clamp(1.05rem,1.4vw,1.3rem)}
+.why-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:30px;text-align:left}
+.why{padding:24px 30px;display:flex;flex-direction:column;gap:8px}
+.why b{font-weight:900;font-size:clamp(2.4rem,4.6vw,4.4rem);line-height:1.05;color:var(--mint-light)}
+.why span{font-size:clamp(1.15rem,1.7vw,1.6rem);line-height:1.4}
+.why.star{border-color:rgba(244,196,48,.6);box-shadow:0 0 34px rgba(244,196,48,.25)}.why.star b{color:var(--mustard)}
+.source{margin-top:20px;font-size:clamp(.9rem,1.1vw,1.05rem);opacity:.75}
+.cta{padding:48px 56px}
+.brand-big{font-size:clamp(3rem,7vw,6.5rem)}
+.stamp{font-size:clamp(2.4rem,6vw,5.4rem)}
+@media (max-height:820px) and (min-width:901px){.lead{font-size:1.15rem;margin-top:14px}.card{padding:16px 20px}.card p{font-size:1rem}.why{padding:14px 22px}.why b{font-size:2.6rem}.why span{font-size:1.05rem}.term{font-size:.95rem;gap:8px;padding:16px}.trow{padding:10px 10px}.trow span,.trow b{font-size:1rem}.win{height:clamp(300px,calc(100vh - 250px),470px)}}
+.source{font-size:clamp(1.1rem,1.3vw,1.3rem)}
+.win-bar{font-size:clamp(1.05rem,1.15vw,1.2rem)}
+.can-band{font-size:.95rem!important}
+@media (max-height:820px){.stamp{font-size:clamp(2rem,4.2vw,3.4rem);margin-top:-8px}.cta{padding:30px 44px}}
 </style>
 </head>
 <body>
@@ -355,6 +403,20 @@ body{font-family:var(--font-main);color:var(--bone);-webkit-font-smoothing:antia
         <div class="stage-panel sp2"><div class="big-quote stg" style="--i:0">Pega una llave donde no debe</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Un correo, una URL, un reporte: el secreto sale de la empresa sin que nadie lo vea.</p></div>
         <div class="stage-panel sp3"><div class="big-quote stg" style="--i:0"><span class="accent">9.500 UF</span> sin que nadie mire</div><p class="lead stg" style="--i:1;margin-left:auto;margin-right:auto">Una línea de crédito aprobada por una máquina, sin una persona de por medio.</p></div>
       </div>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 3: POR QUÉ AHORA ===================== -->
+  <section class="slide" aria-label="Slide 3: Por qué ahora" data-notes="Fuente: estudio de mercado del equipo (Cyberhaven 2026, IBM 2026, UpGuard 2025, Ley 21.719/21.855). Extra para preguntas: 42% de las grandes empresas chilenas ya usa IA; solo 14,4% de los agentes llega a producción con aprobación completa de seguridad. Mercado: SOM 3 años USD 6,96 M ARR. Competidores solo permiten o niegan; nosotros sumamos aprobación humana con pausa y registro firmado.">
+    <div class="scene center">
+      <h2 class="h-md depth-text" data-split>Por qué <span class="accent">ahora</span></h2>
+      <div class="why-grid">
+        <div class="why glass pop" style="--d:.9s"><b>4 de 10</b><span>usos de IA en el trabajo exponen datos sensibles</span></div>
+        <div class="why glass pop" style="--d:1.1s"><b>9 de 10</b><span>empresas con incidentes de IA no tenían control de acceso</span></div>
+        <div class="why glass pop" style="--d:1.3s"><b>41 %</b><span>de los empleados evade el bloqueo: prohibir no funciona</span></div>
+        <div class="why star glass pop" style="--d:1.5s"><b>15 oct 2027</b><span>la ley chilena de datos empieza a multar: hasta $1.456 millones</span></div>
+      </div>
+      <p class="source pop" style="--d:2s">Fuente: estudio de mercado del equipo (Cyberhaven, IBM, UpGuard, Ley 21.719)</p>
     </div>
   </section>
 
