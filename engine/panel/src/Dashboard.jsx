@@ -46,12 +46,12 @@ function Header({ view, setView, paused, setPaused, user, overview, onLogout, on
     <header className="flex flex-wrap items-center gap-x-7 gap-y-3 border-b-2 border-ink px-6 py-4 lg:px-12">
       <div className="flex items-baseline gap-2.5">
         <span className="text-2xl font-extrabold tracking-tight">Aduana</span><span className="text-[15px] text-n-700">para agentes</span>
-        <span className={`ml-2 px-2 py-0.5 text-xs font-semibold ${allSim ? "bg-warn-tint text-warn-ink" : "bg-ok-tint text-ok-ink"}`}>{allSim ? "Datos simulados" : "APIs reales"}</span>
-        <span className="px-2 py-0.5 text-xs font-semibold bg-n-200 text-n-800">Perfil: {cat.pack}</span>
+        <span className={`ml-2 px-2 py-0.5 text-xs font-semibold ${allSim ? "bg-warn-tint text-warn-ink" : "bg-ok-tint text-ok-ink"}`}>{allSim ? "Simulado" : "APIs reales"} · {cat.pack}</span>
       </div>
       <nav className="flex gap-1">{tab("auditoria", "Auditoría")}{tab("agentes", "Agentes registrados")}</nav>
       <div className="ml-auto flex flex-wrap items-center gap-2.5">
-        <button className="btn min-w-[112px] justify-start" onClick={() => setPaused(!paused)}>{paused ? "Reanudar" : "Pausar"}</button>
+        <BlackBoxChip integrity={overview.integrity} />
+        <button className="btn px-3" title={paused ? "Reanudar actualización" : "Pausar actualización"} aria-label={paused ? "Reanudar" : "Pausar"} onClick={() => setPaused(!paused)}>{paused ? "▶" : "⏸"}</button>
         {overview.demo && can(user, "admin") && <DemoMenu onDemo={onDemo} />}
         <div className="ml-2 flex items-center gap-3 border-l-2 border-n-300 pl-4">
           <div className="text-right leading-tight"><div className="text-sm font-semibold">{user.name}</div><div className="text-xs text-n-700">{ROLE[user.role] || user.role}</div></div>
@@ -94,62 +94,50 @@ function AlertBanner({ ev, onClose, onShow }) {
   );
 }
 
-function Strip({ cat }) {
-  if (!cat.croma_total) return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b-2 border-ink bg-surface px-6 py-3 text-[15px] lg:px-12">
-      <span className="eyebrow text-n-700">Alcance</span>
-      <span>Tus conectores ({cat.connectors.join(", ")}) ofrecen <b>{cat.tools_total} herramientas</b>; los agentes pueden usar <b>{cat.tools_exposed}</b>. Todo lo demás queda bloqueado por defecto.</span>
-    </div>
-  );
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b-2 border-ink bg-surface px-6 py-3 text-[15px] lg:px-12">
-      <span className="eyebrow text-n-700">Alcance</span>
-      <span>Croma ofrece <b>{cat.croma_total} herramientas</b>; la aduana deja ver <b>{cat.croma_exposed}</b>. Todo lo demás —antecedentes penales, estado vital, registro civil…— queda bloqueado por defecto.</span>
-    </div>
-  );
-}
-
-function Metrics({ overview, pending }) {
+function Metrics({ overview }) {
   const t = overview.totals;
   const spent = overview.agents.reduce((s, a) => s + a.gastados, 0), budget = overview.agents.reduce((s, a) => s + a.tope, 0);
   const cell = (label, node, first) => (
     <div className={`flex flex-col gap-2.5 py-5 pr-6 ${first ? "" : "border-l-2 border-n-300 pl-6"}`}><span className="text-sm text-n-700">{label}</span>{node}</div>
   );
   return (
-    <div className="grid grid-cols-2 border-t-2 border-ink md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 border-t-2 border-ink md:grid-cols-2 xl:grid-cols-4">
       {cell("Acciones totales", <span className="num text-6xl">{clp(t.eventos)}</span>, true)}
       {cell("Bloqueos", <span className="num text-6xl text-accent">{clp(t.block)}</span>)}
-      {cell("Aprobaciones pendientes", <span className="num text-6xl text-warn-ink">{clp(pending)}</span>)}
       {cell("Créditos gastados", <><span className="flex items-baseline gap-2"><span className="num text-6xl">{clp(spent)}</span><span className="text-base text-n-700">de {clp(budget)}</span></span><span className="block h-1 bg-n-300"><span className="block h-full bg-ink transition-[width] duration-500" style={{ width: `${Math.min(100, (spent / (budget || 1)) * 100)}%` }} /></span></>)}
-      {cell("Ahorrado por caché (estimado)", <span className="flex items-baseline gap-2"><span className="num text-6xl text-ok-ink">{clp(t.creditos_ahorrados)}</span><span className="text-base text-n-700">créditos</span></span>)}
+      {cell("Ahorrado por caché", <span className="flex items-baseline gap-2"><span className="num text-6xl text-ok-ink">{clp(t.creditos_ahorrados)}</span><span className="text-base text-n-700">cr</span></span>)}
     </div>
   );
 }
 
-function BlackBox({ integrity }) {
+function BlackBoxChip({ integrity }) {
+  const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState(null);
-  const verify = async () => { const r = await api("/v1/admin/integrity"); setMsg(r); };
+  const verify = async () => { setMsg(await api("/v1/admin/integrity")); };
   const evidence = async () => {
     const ev = await api("/v1/admin/evidence");
     const url = URL.createObjectURL(new Blob([JSON.stringify(ev, null, 2)], { type: "application/json" }));
     Object.assign(document.createElement("a"), { href: url, download: `evidencia-aduana-${Date.now()}.json` }).click();
     URL.revokeObjectURL(url);
   };
-  const ok = integrity?.valid;
+  if (!integrity) return null;
+  const ok = integrity.valid;
   return (
-    <section aria-label="Caja negra" className={`flex flex-wrap items-center gap-x-6 gap-y-3 border-2 px-5 py-4 ${ok ? "border-ink bg-card" : "border-accent bg-accent-100"}`}>
-      <div>
-        <div className="eyebrow text-n-700">Caja negra · cadena de hashes</div>
-        <div className={`mt-1 text-2xl font-extrabold ${ok ? "text-ok-ink" : "text-accent-700"}`}>{ok ? "✓ Íntegra" : "✗ Alterada"}</div>
-      </div>
-      <div className="min-w-[220px] flex-1 text-sm text-n-800">
-        {integrity ? `${integrity.entries} registros · ${integrity.reason}` : "…"}
-        <div className="font-mono text-xs text-n-700">cabeza {short(integrity?.head)}{!ok && integrity?.broken_at ? ` · se rompe en el registro #${integrity.broken_at}` : ""}</div>
-        {integrity?.public_key && <div className="font-mono text-xs text-n-700" title={integrity.public_key}>firma Ed25519 · llave pública {integrity.public_key.slice(0, 12)}… · verificable sin el servidor con aduana-verify</div>}
-        {msg && <div className="mt-1 font-mono text-xs">{msg.valid ? `✓ verificada ahora · ${msg.entries} registros` : `✗ ${msg.reason}`}</div>}
-      </div>
-      <div className="flex gap-2"><button className="btn" onClick={verify}>Verificar cadena</button><button className="btn btn-solid" onClick={evidence}>Exportar evidencia firmada</button></div>
-    </section>
+    <div className="relative">
+      <button aria-expanded={open} onClick={() => setOpen(!open)} title="Caja negra: cadena de evidencia firmada"
+        className={`inline-flex items-center gap-2 border-2 px-3 py-1.5 text-sm font-bold ${ok ? "border-ok-ink text-ok-ink" : "blink border-accent bg-accent text-white"}`}>
+        {ok ? `✓ Íntegra · ${integrity.entries}` : `✗ Alterada · registro #${integrity.broken_at}`}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-1 flex w-80 flex-col gap-3 border-2 border-ink bg-card p-4 text-sm shadow-lg">
+          <div className="eyebrow text-n-700">Caja negra</div>
+          <div>{integrity.entries} registros · {integrity.reason}</div>
+          {ok && <div className="font-mono text-xs text-n-700">cabeza {short(integrity.head)}<br />Ed25519 {integrity.public_key?.slice(0, 16)}…</div>}
+          {msg && <div className="font-mono text-xs">{msg.valid ? `✓ verificada ahora · ${msg.entries} registros` : `✗ ${msg.reason}`}</div>}
+          <div className="flex gap-2"><button className="btn" onClick={verify}>Verificar</button><button className="btn btn-solid" onClick={evidence}>Exportar evidencia</button></div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -161,10 +149,10 @@ function Countdown({ since, ttl }) {
 }
 
 function Pending({ items, ttl, onReview }) {
+  if (items.length === 0) return null;  // solo aparece cuando hay algo que decidir
   return (
     <section className="flex flex-col gap-5 border-t-2 border-ink pt-5">
       <div className="flex items-baseline gap-3"><h2 className="m-0 text-3xl font-extrabold tracking-tight">Aprobaciones pendientes</h2><span className="text-lg font-semibold text-warn-ink">{items.length}</span></div>
-      {items.length === 0 && <p className="m-0 text-base text-n-700">Ninguna acción espera revisión. Las acciones sensibles aparecen aquí y el agente queda <b>en pausa</b> hasta que alguien decida.</p>}
       <div className="grid gap-6 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
         {items.map((a) => (
           <div key={a.id} className="pend flex flex-col gap-3 border-t-[6px] border-warn bg-card p-6 shadow-md">
@@ -172,7 +160,6 @@ function Pending({ items, ttl, onReview }) {
             <span className="font-mono text-[15px]">{a.herramienta}</span>
             {a.args?.monto_uf != null && <span className="num text-4xl">{clp(a.args.monto_uf)} UF</span>}
             <span className="text-[15px] text-n-800">{a.args?.cliente || argsShort(a.args)}</span>
-            <span className="text-sm text-warn-ink">El agente está en pausa esperando tu decisión.</span>
             <button className="btn btn-solid mt-2 self-start" onClick={() => onReview(a)}>Revisar y decidir</button>
           </div>
         ))}
@@ -191,7 +178,6 @@ function Events({ events, onPick, sel, simulated }) {
     <section className="flex flex-col gap-4 border-t-2 border-ink pt-5">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
         <h2 className="m-0 text-3xl font-extrabold tracking-tight">Registro de eventos</h2>
-        <span className="text-[15px] text-n-700">Cada fila queda encadenada a la anterior. Haz clic para ver el detalle.</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {chip("all", "Todos")}{chip("allow", "Permitidos")}{chip("ask", "Aprobación")}{chip("block", "Bloqueados")}
@@ -199,24 +185,23 @@ function Events({ events, onPick, sel, simulated }) {
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1000px] border-collapse text-left text-base">
-          <thead><tr className="border-b-2 border-ink text-sm text-n-700">{["Hora", "Agente", "Herramienta", "Argumentos", "Decisión", "Motivo", "Costo"].map((h, i) => <th key={h} className={`py-3 pr-4 font-semibold ${i === 6 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+          <thead><tr className="border-b-2 border-ink text-sm text-n-700">{["Hora", "Agente", "Herramienta", "Decisión", "Motivo", "Costo"].map((h, i) => <th key={h} className={`py-3 pr-4 font-semibold ${i === 6 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-n-700">Esperando actividad de los agentes…</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-n-700">Esperando actividad de los agentes…</td></tr>}
             {rows.map((e) => {
               const d = DEC[e.decision] || DEC.block, fresh = now - e._t < 1600;
               return (
                 <tr key={e.seq} onClick={() => onPick(e)} tabIndex={0} onKeyDown={(k) => k.key === "Enter" && onPick(e)}
                   className={`cursor-pointer border-b border-n-300 align-top transition-colors duration-700 hover:bg-n-200 ${sel === e.seq ? "bg-surface" : fresh ? "bg-n-200" : d.tint}`}>
-                  <td className="whitespace-nowrap py-4 pr-4 font-mono text-[15px] text-n-800">{hhmmss(e.hora)}</td>
-                  <td className="whitespace-nowrap py-4 pr-4 font-semibold">{e.agente}</td>
-                  <td className="whitespace-nowrap py-4 pr-4 font-mono text-[15px]">{e.herramienta}{simulated.includes(e.herramienta) && <span className="ml-2 align-middle"><Tag tone="bg-n-200 text-xs text-n-800">simulado</Tag></span>}</td>
-                  <td className="max-w-[260px] truncate py-4 pr-4 font-mono text-[13px] text-n-700" title={argsShort(e.args)}>{argsShort(e.args)}</td>
-                  <td className="whitespace-nowrap py-4 pr-4"><span className={`inline-flex items-center gap-2 font-semibold ${d.c}`}><Marker d={e.decision} />{d.label}</span></td>
-                  <td className="py-4 pr-4 text-[15px] text-n-800"><span className="flex flex-wrap items-center gap-2">
+                  <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-[15px] text-n-800">{hhmmss(e.hora)}</td>
+                  <td className="whitespace-nowrap py-2.5 pr-4 font-semibold">{e.agente}</td>
+                  <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-[15px]">{e.herramienta}{simulated.includes(e.herramienta) && <span className="ml-2 align-middle"><Tag tone="bg-n-200 text-xs text-n-800">simulado</Tag></span>}</td>
+                                    <td className="whitespace-nowrap py-2.5 pr-4"><span className={`inline-flex items-center gap-2 font-semibold ${d.c}`}><Marker d={e.decision} />{d.label}</span></td>
+                  <td className="py-2.5 pr-4 text-[15px] text-n-800"><span className="flex flex-wrap items-center gap-2">
                     {e.capa === "injection_filter" && <Tag tone="bg-accent font-extrabold text-white">PROMPT INJECTION</Tag>}
                     {e.cache_hit && <Tag tone="bg-ok-tint font-semibold text-ok-ink">Caché</Tag>}
-                    <span>{e.motivo}</span></span></td>
-                  <td className="whitespace-nowrap py-4 text-right font-mono text-sm">{e.cache_hit ? "0 cr" : e.costo ? `${e.costo} cr` : "—"}</td>
+                    <span className="line-clamp-1" title={e.motivo}>{e.motivo}</span></span></td>
+                  <td className="whitespace-nowrap py-2.5 text-right font-mono text-sm">{e.cache_hit ? "0 cr" : e.costo ? `${e.costo} cr` : "—"}</td>
                 </tr>
               );
             })}
@@ -291,7 +276,7 @@ function AgentsView({ overview, events, user, onChange }) {
   return (
     <main className="flex flex-col gap-6 px-6 py-12 lg:px-12">
       <div className="flex flex-col gap-2"><h1 className="m-0 text-5xl font-extrabold tracking-tight">Agentes registrados</h1>
-        <p className="m-0 max-w-2xl text-[17px] text-n-700">Revocar invalida la credencial del agente. Toda acción posterior se bloquea en la aduana y queda registrada.</p></div>
+</div>
       <div className="overflow-x-auto border-t-2 border-ink">
         <table className="w-full min-w-[1000px] border-collapse text-left text-base">
           <thead><tr className="border-b-2 border-ink text-sm text-n-700">{["Agente", "Alcance", "Acciones", "Bloqueos", "Gasto", "Estado", ""].map((h) => <th key={h} className="py-3 pr-4 font-semibold">{h}</th>)}</tr></thead>
@@ -344,7 +329,6 @@ export default function Dashboard({ user, onLogout }) {
     <div className="flex min-h-screen flex-col">
       <Header view={view} setView={setView} paused={paused} setPaused={setPaused} user={user} overview={overview} onLogout={onLogout} onDemo={onDemo} />
       {alertEv && <AlertBanner ev={alertEv} onClose={() => setAlertSeq(null)} onShow={() => { setSel(alertEv.seq); setAlertSeq(null); setView("auditoria"); }} />}
-      <Strip cat={overview.catalog} />
       {view === "auditoria" ? (
         <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-12 px-6 pb-20 pt-10 lg:px-12">
           <section className="flex flex-col gap-6">
@@ -353,8 +337,7 @@ export default function Dashboard({ user, onLogout }) {
               <span className={`inline-flex items-center gap-2 pb-2 text-sm font-semibold uppercase tracking-wider ${paused ? "text-warn-ink" : "text-ok-ink"}`}>
                 <span className={`h-2.5 w-2.5 ${paused ? "bg-warn" : "bg-ok blink"}`} />{paused ? "Pausado" : error ? "Reconectando…" : "En vivo"}</span>
             </div>
-            <Metrics overview={overview} pending={approvals.length} />
-            <BlackBox integrity={overview.integrity} />
+            <Metrics overview={overview} />
           </section>
           <Pending items={approvals} ttl={overview.approval_ttl_s} onReview={setReview} />
           <Events events={events} onPick={(e) => setSel(e.seq)} sel={sel} simulated={overview.catalog.simulated} />
