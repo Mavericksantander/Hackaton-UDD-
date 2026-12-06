@@ -13,7 +13,7 @@ import httpx
 
 from .base import ToolSpec
 
-_Q = {"type": "object", "properties": {"query": {"type": "string"}, "year": {"type": "number"}}}
+_Q = {"type": "object", "properties": {"query": {"type": "string"}, "year": {"type": "number"}}, "required": ["query"]}
 
 TOOLS = [
     ToolSpec("croma.cmf_sanctions_search", "Busca resoluciones de sancion de la CMF (Chile).", _Q, cost=10, ttl=86400),

@@ -39,7 +39,7 @@ def build_mcp(aduana: Aduana) -> tuple[Server, StreamableHTTPSessionManager]:
         if agent is None:
             return []
         tools = [WHOAMI, CHECK]
-        for tool_id in agent.allow:  # solo lo permitido: el resto ni siquiera se ve
+        for tool_id in aduana.allowed_tools(agent):  # solo lo permitido por la policy: el resto ni siquiera se ve
             spec = aduana.catalog.get(tool_id)
             if spec:
                 tools.append(types.Tool(name=spec.mcp_name, description=f"[Aduana] {spec.description} (costo: {spec.cost} cred.)",
@@ -56,7 +56,7 @@ def build_mcp(aduana: Aduana) -> tuple[Server, StreamableHTTPSessionManager]:
         if name == "aduana_whoami":
             body = {"agent": agent.id, "name": agent.name, "revoked": aduana.store.is_revoked(agent.id),
                     "budget": aduana.store.budget(agent.id), "firewall": "default-deny",
-                    "allowed_tools": [t.replace(".", "__") for t in agent.allow]}
+                    "allowed_tools": [t.replace(".", "__") for t in aduana.allowed_tools(agent)]}
             return [types.TextContent(type="text", text=json.dumps(body, ensure_ascii=False, indent=2))]
 
         if name == "aduana_check_approval":
