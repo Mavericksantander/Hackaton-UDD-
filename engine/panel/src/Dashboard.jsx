@@ -145,6 +145,7 @@ function BlackBox({ integrity }) {
       <div className="min-w-[220px] flex-1 text-sm text-n-800">
         {integrity ? `${integrity.entries} registros · ${integrity.reason}` : "…"}
         <div className="font-mono text-xs text-n-700">cabeza {short(integrity?.head)}{!ok && integrity?.broken_at ? ` · se rompe en el registro #${integrity.broken_at}` : ""}</div>
+        {integrity?.public_key && <div className="font-mono text-xs text-n-700" title={integrity.public_key}>firma Ed25519 · llave pública {integrity.public_key.slice(0, 12)}… · verificable sin el servidor con aduana-verify</div>}
         {msg && <div className="mt-1 font-mono text-xs">{msg.valid ? `✓ verificada ahora · ${msg.entries} registros` : `✗ ${msg.reason}`}</div>}
       </div>
       <div className="flex gap-2"><button className="btn" onClick={verify}>Verificar cadena</button><button className="btn btn-solid" onClick={evidence}>Exportar evidencia firmada</button></div>

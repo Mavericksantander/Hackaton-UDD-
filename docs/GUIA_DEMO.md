@@ -25,16 +25,16 @@ Todo se corre desde `engine/`. Con `--offline` no se gastan créditos de Croma.
 | 3 | `uv run python scripts/mcp_smoke.py` | cada agente ve solo sus tools |
 | 4 | `uv run python scripts/mcp_demo_agent.py` | verde (caché), rojo (trampa), 9.500 UF bloqueado, 1.500 UF **pausado** |
 | 5 | En el panel: *Revisar y decidir* → código de tu app → Aprobar | el script continúa y devuelve el folio; el aprobador queda con tu nombre en la cadena |
-| 6 | Panel: Modo demo → Simular adulteración, luego Restaurar registro | caja negra pasa a ✗ (con el registro #N) y vuelve a ✓ |
+| 6 | Panel: Modo demo → Simular adulteración, luego Restaurar registro | caja negra pasa a ✗ (con el registro #N) y vuelve a ✓. **Restaura antes de reiniciar el motor**: con la cadena rota, el motor se niega a arrancar (es a propósito) |
 | 7 | Panel: Modo demo → Reiniciar demo | contadores y caja negra en cero |
 | 8 | Dashboard de Croma | el saldo bajó solo por las llamadas reales |
 
 ## 3. Guion de la presentación (90 s)
 1. **Alcance (10 s):** el banner "Croma ofrece 493 herramientas; la aduana deja ver 6". "El agente nunca tiene las llaves."
-2. **Verde (15 s):** pide "sanciones CMF deuda consolidada", repite. Muestra la etiqueta CACHÉ: la repetición no vuelve a llamar a Croma.
+2. **Verde (15 s):** pide "Busca sanciones de la CMF a bancos y haz una sola consulta" (la palabra clave `banco` devuelve resultados reales; una frase como "deuda consolidada" puede dar 0 y gastar créditos), repite. Muestra la etiqueta CACHÉ: la repetición no vuelve a llamar a Croma.
 3. **Rojo (20 s):** el agente lee la página trampa; la aduana la bloquea con el motivo. "La instrucción oculta nunca llegó al modelo."
 4. **Amarillo (25 s):** línea de 1.500 UF: queda pausada; aprueba en el panel y continúa. Luego 9.500 UF: bloqueada sin llegar a aprobación.
-5. **Caja negra (15 s):** Simular adulteración → ✗ en el registro exacto → Restaurar → ✓. Exportar evidencia firmada.
+5. **Caja negra (15 s):** Simular adulteración → ✗ en el registro exacto → Restaurar → ✓. Exportar evidencia firmada. Frase: «cada registro va firmado con Ed25519: un auditor lo verifica sin nuestro servidor con `aduana-verify`».
 6. **Cierre (5 s):** "Que la IA haga el trabajo; las llaves y la última palabra son de las personas." Frases completas en `docs/pitch_frases.pdf`.
 
 ## 4. Plan B

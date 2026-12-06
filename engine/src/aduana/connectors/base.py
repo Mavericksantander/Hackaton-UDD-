@@ -14,7 +14,7 @@ class ToolSpec:
     cost: int = 0  # creditos por llamada real
     ttl: int = 0  # segundos de cache (0 = no cachea)
     untrusted: bool = False  # bloquea si la salida contiene prompt injection
-    free_text: tuple[str, ...] = ()  # args de texto libre: Guardia recibe su hash, no el texto
+    free_text: tuple[str, ...] = ()  # args de texto libre: la cadena de evidencia guarda su hash, no el texto
     max_output: int = 20000  # caracteres maximos devueltos al agente
     simulated: bool = False  # conector de demostracion: no llama a un servicio real ni cuesta creditos
     defaults: dict[str, Any] = field(default_factory=dict)  # argumentos por defecto (p. ej. per_page) para respuestas cortas

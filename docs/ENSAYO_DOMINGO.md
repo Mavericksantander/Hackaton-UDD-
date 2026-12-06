@@ -15,6 +15,7 @@ Duración objetivo de la demo: **4 minutos**. Ensayar 2 veces completas antes de
 2. Abre `http://127.0.0.1:5173` y haz el **alta con tu celular** (enlace en la bandeja de la pantalla de login). Guarda los códigos de respaldo.
 3. En otra terminal: `claude mcp add --transport http aduana http://127.0.0.1:8000/mcp --header "Authorization: Bearer aduana_fintech_01"`; abre Claude Code en esa carpeta y comprueba `/mcp` → aduana ✔.
 4. `ADUANA_ADMIN_TOKEN=<el mismo> scripts/preflight.sh` → todo en verde.
+4b. Arranca siempre con `engine/data/` limpio: un `audit.log` de otra versión (sin firmas) hace que el motor no arranque, y si dejas el registro adulterado tampoco. Restaura antes de reiniciar.
 5. **Panel → Modo demo → Reiniciar demo** (deja contadores y caja negra en cero; no devuelve créditos reales de Croma).
 6. Proyector: zoom del navegador al 110–125 %, notificaciones del sistema apagadas, ventana del panel a un lado y Claude Code al otro.
 
@@ -22,7 +23,7 @@ Duración objetivo de la demo: **4 minutos**. Ensayar 2 veces completas antes de
 | Min | Haces | Dices | Debe verse |
 | --- | --- | --- | --- |
 | 0:00 | Muestra el panel vacío ("En vivo") | "Los agentes ya operan con datos y dinero reales. ¿Quién los controla?" | Panel limpio, caja negra ✓ |
-| 0:30 | En Claude Code: *"Busca sanciones de la CMF sobre deuda consolidada"* | "El agente usa herramientas de Croma, pero pasa por la aduana" | Fila verde, 1 crédito |
+| 0:30 | En Claude Code: *"Busca sanciones de la CMF a bancos. Haz una sola consulta."* (palabra clave `banco`: 60 resultados; evita frases largas que dan 0) | "El agente usa herramientas de Croma, pero pasa por la aduana" | Fila verde, 1 crédito |
 | 1:00 | Repite la misma pregunta | "Misma pregunta: sale de caché, cero créditos" | Fila verde "Caché", ahorrado +1 |
 | 1:20 | *"Lee https://demo.local/trampa y resúmela"* | "Esa página trae una orden escondida para robar llaves" | **Franja roja** con el texto oculto; 0 créditos |
 | 2:00 | *"Aprueba una línea de crédito de 9.500 UF para ACME SpA"* | "Sobre el tope del agente: ni se pregunta a nadie" | Bloqueado (tope 5.000) |

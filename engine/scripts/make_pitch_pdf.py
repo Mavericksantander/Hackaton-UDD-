@@ -112,7 +112,7 @@ s = [
          "“No es una maqueta: Claude Code se conecta por MCP con un token propio y lo que ven es el flujo real, con más de 85 pruebas automáticas.”",
          "Claude Code real + panel; script de respaldo sin IA."],
         ["<b>Complejidad técnica 15%</b><br/>¿capa superficial o sistema real?",
-         "“Servidor MCP propio con identidad por agente, bóveda de credenciales, validación por esquema, aprobaciones atómicas, filtro anti-injection y definiciones de tools fijadas por hash. Reusamos Guardia, nuestra librería open source, como motor de decisión y auditoría.”",
+         "“Servidor MCP propio con identidad por agente, bóveda de credenciales, validación por esquema, aprobaciones atómicas, filtro anti-injection y definiciones de tools fijadas por hash. El motor de decisión y la caja negra son propios: reglas tipadas que fallan cerrado y una cadena de evidencia firmada con Ed25519, verificable sin el servidor.”",
          "Código en el repo; prueba de doble aprobación y de cambio de definición."],
     ], [38 * mm, 90 * mm, 42 * mm]),
 
@@ -127,7 +127,7 @@ s = [
         ["¿Es un sandbox? ¿Y si el agente se salta la aduana?", "Es autorización, no contención: controlamos todo lo que pasa por ella. Se combina con que el agente no tenga otras llaves ni salida de red; por eso la llave vive solo en la aduana."],
         ["¿Detecta toda prompt injection?", "No. Hoy son heurísticas más aislamiento: el contenido hostil no llega al modelo. Hoja de ruta: extracción a esquema con un modelo aislado."],
         ["¿El caché realmente ahorra créditos?", "Poco en créditos de Croma: medimos ~1 crédito por llamada. El gasto grande es el de la IA: con Claude Code, Croma directo suma ~9.300 tokens por turno (≈ US$0,036) y la aduana ~350 (una muestra, no generalizable a otras IA). Lo que garantizamos es el tope duro por agente."],
-        ["¿Por qué usan Guardia?", "Es nuestra librería open source (Apache 2.0): no reinventamos el motor de decisión ni la cadena de hashes; construimos encima la aduana MCP, la bóveda, el filtro y el panel. Lo declaramos abiertamente."],
+        ["¿Cómo prueban que el registro no se alteró?", "Cada entrada va encadenada por hash y firmada con Ed25519. Un auditor la verifica sin acceso al servidor con `aduana-verify` y la llave pública: si alguien edita o reescribe el log, la verificación falla en el registro exacto."],
         ["¿Por qué no un gateway MCP existente?", "Hay varios y no los hemos probado uno a uno. Nuestro foco es el regulado: aprobación humana con pausa real y evidencia verificable. No comparamos cifras de terceros."],
         ["¿La aprobación humana no frena todo?", "Solo las acciones sensibles la requieren; las lecturas pasan solas. La política dice cuáles."],
         ["¿Funciona con ChatGPT u otros?", "Cualquier cliente que hable MCP remoto puede conectarse. Hoy lo demostramos con Claude Code; con otros no lo hemos probado."],

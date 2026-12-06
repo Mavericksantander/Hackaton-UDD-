@@ -114,5 +114,5 @@ Cada persona entra con su correo; la primera vez abre el enlace de alta, escanea
 ## Límites de esta versión (honestidad)
 - **Correo real:** hoy el enlace de alta llega a una *bandeja de desarrollo* (solo con `ADUANA_DEMO=1`). Para producción hay que conectar SMTP/Resend en `Mailer` (`engine/src/aduana/auth.py`); sin eso y sin modo demo, las altas deben hacerse con un administrador.
 - **Tokens de agentes** viven en `agents.yaml` (se comparan por hash al autenticar): protege ese archivo como una credencial.
-- El filtro anti-injection y el DLP son **heurísticos**; la caja negra detecta manipulación, no la impide; la Guardia es autorización, no un sandbox.
+- El filtro anti-injection y el DLP son **heurísticos**; la caja negra detecta manipulación, no la impide; el motor de decisiones es autorización, no un sandbox.
 - No incluido todavía: SSO/OIDC, passkeys, firma Ed25519 de la cadena, multi-organización, HTTPS gestionado.
