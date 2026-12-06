@@ -116,7 +116,7 @@ class Engine:
             if not ok:
                 continue
             note = f" (desconocido: {', '.join(unknown)})" if unknown else ""
-            hit = (rule.id, f"Regla {rule.id}: {rule.describe()}{note}.")
+            hit = (rule.id, f"{rule.reason}{note}" if rule.reason else f"Regla {rule.id}: {rule.describe()}{note}.")
             if rule.effect == "deny" and deny is None:
                 deny = hit
             elif rule.effect == "require_approval" and approval is None:

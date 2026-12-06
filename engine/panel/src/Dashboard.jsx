@@ -64,9 +64,10 @@ function Header({ view, setView, paused, setPaused, user, overview, onLogout, on
 
 function DemoMenu({ onDemo }) {
   const [open, setOpen] = useState(false);
+  const box = useOutside(open, setOpen);
   const item = (label, act) => <button className="block w-full px-4 py-2 text-left text-sm hover:bg-n-200" onClick={() => { setOpen(false); onDemo(act); }}>{label}</button>;
   return (
-    <div className="relative">
+    <div className="relative" ref={box}>
       <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>Modo demo ▾</button>
       {open && <div className="absolute right-0 z-40 mt-1 w-56 border-2 border-ink bg-card shadow-lg">{item("Simular adulteración", "tamper")}{item("Restaurar registro", "restore")}{item("Reiniciar demo", "reset")}</div>}
     </div>
@@ -110,6 +111,18 @@ function Metrics({ overview }) {
   );
 }
 
+function useOutside(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const k = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
+  }, [open, setOpen]);
+  return ref;
+}
+
 function BlackBoxChip({ integrity }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -120,10 +133,11 @@ function BlackBoxChip({ integrity }) {
     Object.assign(document.createElement("a"), { href: url, download: `evidencia-aduana-${Date.now()}.json` }).click();
     URL.revokeObjectURL(url);
   };
+  const box = useOutside(open, setOpen);
   if (!integrity) return null;
   const ok = integrity.valid;
   return (
-    <div className="relative">
+    <div className="relative" ref={box}>
       <button aria-expanded={open} onClick={() => setOpen(!open)} title="Caja negra: cadena de evidencia firmada"
         className={`inline-flex items-center gap-2 border-2 px-3 py-1.5 text-sm font-bold ${ok ? "border-ok-ink text-ok-ink" : "blink border-accent bg-accent text-white"}`}>
         {ok ? `✓ Íntegra · ${integrity.entries}` : `✗ Alterada · registro #${integrity.broken_at}`}

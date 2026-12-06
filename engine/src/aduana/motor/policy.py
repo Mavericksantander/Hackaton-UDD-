@@ -63,6 +63,7 @@ class _RuleModel(_Strict):
     id: str = Field(min_length=1)
     action: str | list[str]
     effect: Literal["allow", "require_approval", "deny"]
+    reason: str = ""  # frase para humanos que se muestra en el panel y al agente; opcional
     agents: list[str] | None = None
     params: list[_ConditionModel] = []
 
@@ -156,6 +157,7 @@ class Rule:
     effect: str
     agents: frozenset[str] = frozenset()
     conditions: tuple[Condition, ...] = ()
+    reason: str = ""
 
     def matches(self, agent_id: str, args: dict[str, Any]) -> tuple[bool, list[str]]:
         """Devuelve (calza, condiciones desconocidas). `agents` solo restringe reglas allow."""
@@ -198,7 +200,7 @@ class Policy:
         rules = tuple(
             Rule(r.id, frozenset(r.actions), r.effect, frozenset(r.agents or ()),
                  tuple(Condition(c.field, c.op, c.value, re.compile(c.value) if c.op == "matches" else None)
-                       for c in r.params))
+                       for c in r.params), r.reason)
             for r in m.rules)
         p = cls(m.policy_id, m.version, frozenset(m.actions), rules)
         p.digest = sha256_hex(canonical(raw))

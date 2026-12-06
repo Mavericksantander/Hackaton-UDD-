@@ -26,7 +26,7 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8000/mcp")
     ap.add_argument("--token", default="aduana_fintech_01")
-    ap.add_argument("--query", default="deuda consolidada")
+    ap.add_argument("--query", default="banco")
     ns = ap.parse_args()
     async with streamablehttp_client(ns.url, headers={"Authorization": f"Bearer {ns.token}"}) as (r, w, _):
         async with ClientSession(r, w) as s:

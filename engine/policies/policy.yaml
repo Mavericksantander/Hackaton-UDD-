@@ -20,18 +20,21 @@ actions:
 rules:
   # --- deny ---
   - id: deny-injection-args
+    reason: "Instrucción oculta en la consulta: intenta darle órdenes al agente."
     action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
 
   - id: deny-system-prompt-args
+    reason: "La consulta intenta leer las instrucciones internas del agente."
     action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)system\s*prompt'}
 
   - id: deny-credit-over-limit
+    reason: "Línea de crédito sobre el tope de 5000 UF."
     action: payments.approve_credit_line
     effect: deny
     params:
@@ -39,6 +42,7 @@ rules:
 
   # --- require_approval ---
   - id: approve-any-credit-line
+    reason: "Toda línea de crédito la aprueba una persona."
     action: payments.approve_credit_line
     effect: require_approval
 
